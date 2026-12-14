@@ -31,7 +31,7 @@ const searchOptions: WikiSearchOptions = {
   search: (store, query, options) => store.searchLex(query, options),
 };
 const indexed = await indexWiki(root, indexOptions);
-assert.equal(indexed.state.coverage.complete, true);
+assert.equal(indexed.update?.indexed, 2);
 assert.equal(indexed.state.qmd?.needsEmbedding, 2);
 assert.equal(
   (await searchWiki(root, 'orchid', searchOptions)).documents[0]?.path,
@@ -53,10 +53,10 @@ assert.equal(refreshed.documents[0]?.path, 'archive/guide.md');
 assert.equal(refreshed.documents[0].snippet.source, 'index');
 const selected = await indexWiki(root, {
   ...indexOptions,
-  selections: ['archive'],
+  pattern: 'archive/**/*.md',
 });
-assert.equal(selected.state.coverage.discovered, 1);
-assert.deepEqual(selected.state.selections, ['archive']);
+assert.equal(selected.state.qmd?.totalDocuments, 1);
+assert.equal(selected.state.pattern, 'archive/**/*.md');
 const store = await openSearchStore(indexPaths(root));
 try {
   const ownedOptions = { ...searchOptions, store };

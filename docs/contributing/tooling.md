@@ -5,7 +5,7 @@ Repository and quality policy for the [Agent Wiki architecture](../design/archit
 ## Repository and runtime
 
 - Start with one TypeScript package containing the reusable library and the `wiki` executable. Use ESM and ship compiled JavaScript plus TypeScript declarations for Node.
-- Use Bun for dependency management and package-script invocation. Keep a committed `bun.lock`, frozen CI installs with `bun ci`, the isolated linker, and a 48-hour minimum dependency release age. The exact, checksum-verified first-party QMD snapshot is exempt during its own release; third-party dependencies retain the age requirement.
+- Use Bun for dependency management and package-script invocation. Keep a committed `bun.lock`, frozen CI installs with `bun ci`, the isolated linker, and a 48-hour minimum dependency release age. Use the official `@tobilu/qmd` dependency for both the SDK and local QMD executable.
 - Pin a compatible set of Node, Bun, TypeScript, Oxlint, its type-aware engine, Oxfmt, Knip, and test-tool versions. Select the supported Node range together with the actual QMD build; test the minimum supported version and the development version.
 - Keep Bun APIs and ambient Bun types out of shipped code. Consumers must not need Bun, Husky, or other development tools to use the package.
 - Declare explicit package `exports`, `bin`, `types`, and `files` entries. Use a straightforward TypeScript build; no monorepo, build orchestrator, or release framework is needed initially.

@@ -17,10 +17,11 @@ export function searchFilter(
   const operands: MetadataFilter[] = [];
   for (const key of ['type', 'category', 'name', 'about'] as const) {
     const value = filters[key];
-    if (value !== undefined) operands.push({ key, operator: 'eq', value });
+    if (value !== undefined)
+      operands.push({ field: key, operator: 'eq', value });
   }
   if (filters.stale === true)
-    operands.push({ key: 'stale_after', operator: 'lte', value: today });
+    operands.push({ field: 'stale_after', operator: 'lte', value: today });
   if (operands.length === 0) return undefined;
   return operands.length === 1 ? operands[0] : { operator: 'and', operands };
 }

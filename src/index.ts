@@ -103,11 +103,4 @@ export type {
   IndexResult,
   IndexStatusResult,
   IndexState,
-  IndexCoverage,
-  IndexRun,
-  IndexStage,
-  IndexVersions,
-  SourceFingerprint,
-  SourceChanges,
-  TextBaseline,
 } from './search/index-types.ts';

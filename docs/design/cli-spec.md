@@ -13,8 +13,8 @@ See the [architecture](architecture.md) for component boundaries, data models, a
 | `list`                   | List documents and metadata using exact filters, ordered by path unless `--stale` is supplied.                                                                                                                    |
 | `related <target>`       | Show immediate incoming and outgoing references for a local target or external URL, distinguishing body links, citations, and named frontmatter references, with originating fields or source locations.          |
 | `validate [selections…]` | Validate the whole wiki without arguments; otherwise accept files, recursive directories, globs, and multiple selections.                                                                                         |
-| `index [selections…]`    | Update the QMD search index from current selected wiki files and generate missing embeddings. Report changes, skipped files, and failures. `--rebuild` recreates the search index.                                |
-| `status`                 | Show the resolved root, index availability and coverage, pending embeddings, last completed update, and known indexing problems.                                                                                  |
+| `index [pattern]`        | Update the QMD search index from current selected wiki files and generate missing embeddings. Report changes, skipped files, and failures. `--rebuild` recreates the search index.                                |
+| `status`                 | Show the resolved root, index availability, saved pattern, estimated currency, pending embeddings, update time, and known indexing problems.                                                                      |
 | `move <from> <to>`       | Move or rename a document, updating incoming Markdown and frontmatter references plus relative references inside it. Preserve unrelated content, refuse destination collisions, and support `--dry-run` previews. |
 
 ## Flags
@@ -29,13 +29,24 @@ Use explicit `--root` directly, resolving relative values from the current direc
 
 The marker needs no configuration; explicit roots need no marker. Exclude `.agent-wiki/` contents from document discovery. Command paths and globs resolve relative to the content root; authored references resolve relative to their containing document.
 
-Index selections accept files, recursive directories, and quoted globs without
-changing that root. Omission reuses saved index selections; `.` explicitly selects
-the whole root. New indexes default to the whole root. Empty matches are valid
-for indexing so deleted final records can be removed. Status and search currency
-inspect the saved selection. If scope state is missing or corrupt beside an
-existing index, require an explicit selection for recovery, such as
-`wiki index --rebuild records` or `wiki index --rebuild .`; never silently widen it.
+Indexing accepts one quoted, root-relative QMD pattern ending in `.md`, such
+as `wiki index 'records/**/*.md'`. A directory alone is invalid. Use forward slashes
+and simple wildcards (`*`, `**`, `?`). Reject absolute paths, empty or
+dot-prefixed segments, outer whitespace, control characters, backslashes,
+colons, commas, exclamation points, braces, parentheses and brackets.
+A symlink in the literal directory prefix fails the update. Elsewhere QMD
+excludes symlinks silently.
+The pattern controls only the search collection. The full wiki remains available
+for reference resolution. Empty matches remove previously indexed documents
+outside the new set. QMD skips symlinks, hidden paths and build or dependency
+directories. Search indexing uses regular files up to 10 MiB.
+
+A new index starts with `**/*.md` by default. Subsequent indexing reuses the
+saved pattern. Use `.` to request the whole wiki explicitly. If an existing
+database has missing, damaged or pre-0.3 state, require a rebuild with an explicit
+pattern, for example `wiki index --rebuild 'records/**/*.md'`.
+Status compares each matched path, size, mtime and ctime with the last update. This can miss edits that
+preserve those statistics. An explicit `wiki index` lets QMD check source bytes.
 
 ## Validation and freshness
 

@@ -18,9 +18,9 @@ test('the pinned public QMD store accepts projected literal paths and native fil
   const source =
     '---\ntype: doc/guide\nabout: [../projects/literal%20#name.md]\nstale_after: 2000-01-01\nemail: invalid\n---\n# Orchid\n\nOrchid evidence[^n].\n\n[^n]: Qualified source.\n';
   const projection = projectDocument(projectionSnapshot(source, path));
-  const target = join(fixture.paths.mirrorPath, path);
+  const target = join(fixture.paths.root, path);
   await mkdir(dirname(target), { recursive: true });
-  await writeFile(target, projectedContent(projection));
+  await writeFile(target, source);
   const store = await openSearchStore(fixture.paths);
   try {
     expect(await store.update()).toMatchObject({ indexed: 1 });
@@ -32,19 +32,20 @@ test('the pinned public QMD store accepts projected literal paths and native fil
       filter: {
         operator: 'and',
         operands: [
-          { key: 'type', operator: 'eq', value: 'doc/guide' },
+          { field: 'type', operator: 'eq', value: 'doc/guide' },
           {
-            key: 'about',
+            field: 'about',
             operator: 'eq',
             value: 'projects/literal%20#name.md',
           },
-          { key: 'stale_after', operator: 'lte', value: '2026-09-16' },
+          { field: 'stale_after', operator: 'lte', value: '2026-09-16' },
         ],
       },
     });
     expect(hits).toHaveLength(1);
     expect(hits[0]?.path).toBe(path);
     expect(hits[0]?.metadata).toEqual(projection.metadata);
+    expect(hits[0]?.body).toBe(projectedContent(projection));
   } finally {
     await store.close();
     await fixture.dispose();
@@ -53,22 +54,17 @@ test('the pinned public QMD store accepts projected literal paths and native fil
 
 test('native metadata extraction accepts boundary strings and arrays after omission', async () => {
   const fixture = await createFixture();
-  const projection = projectDocument(
-    metadataSnapshot({
-      address: '😀'.repeat(512),
-      aliases: Array.from({ length: 128 }, (_, index) => `alias-${index}`),
-      phone: 'x'.repeat(1025),
-    })
-  );
-  await writeFile(
-    join(fixture.paths.mirrorPath, 'limits.md'),
-    projectedContent(projection)
-  );
+  const snapshot = metadataSnapshot({
+    address: '😀'.repeat(512),
+    aliases: Array.from({ length: 128 }, (_, index) => `alias-${index}`),
+    phone: 'x'.repeat(1025),
+  });
+  await writeFile(join(fixture.paths.root, 'limits.md'), snapshot.source);
   const store = await openSearchStore(fixture.paths);
   try {
     await store.update();
     const hits = await store.searchLex('orchid', {
-      filter: { key: 'aliases', operator: 'eq', value: 'alias-127' },
+      filter: { field: 'aliases', operator: 'eq', value: 'alias-127' },
     });
     expect(hits).toHaveLength(1);
     expect(hits[0]?.metadata['address']).toBe('😀'.repeat(512));

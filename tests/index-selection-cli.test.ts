@@ -23,48 +23,46 @@ test('CLI recovery supplies an explicit scope without indexing unrelated reposit
     await fixture.write('records/one.md', '# Record\n\nOrchid record.\n');
     await fixture.write('outside.md', '# Outside\n\nCobalt excluded.\n');
     await indexWiki(fixture.root, {
-      selections: ['records'],
+      pattern: 'records/**/*.md',
       embed: deferEmbeddings,
     });
     await rm(join(fixture.root, 'records/one.md'));
     await writeFile(indexPaths(fixture.root).statePath, '{broken');
-    const stale = await searchWiki(fixture.root, 'orchid', {
-      search: lexicalSearch,
-    });
-    expect(stale.documents[0]?.path).toBe('records/one.md');
-    expect(stale.indexNotice?.currency).toBe('unknown');
-    expect(stale.indexNotice?.recoveryCommand).toBe(
-      'wiki index --rebuild <selections...>'
-    );
+    await expect(
+      searchWiki(fixture.root, 'orchid', { search: lexicalSearch })
+    ).rejects.toMatchObject({ code: 'search.index-unavailable' });
     expect(readCommand(fixture.root, ['status']).stdout).toContain(
-      'wiki index --rebuild <selections...>'
+      'wiki index --rebuild <pattern>'
     );
     const refused = indexCommand(fixture.root, ['--rebuild']);
     expect(refused.status).toBe(1);
     expect(readJson(refused.stdout)).toMatchObject({
-      diagnostics: [{ code: 'index.selection-unknown' }],
+      diagnostics: [{ code: 'index.pattern-unknown' }],
     });
-    const recovered = indexCommand(fixture.root, ['--rebuild', 'records']);
+    const recovered = indexCommand(fixture.root, [
+      '--rebuild',
+      'records/**/*.md',
+    ]);
     expect(recovered.status).toBe(0);
     expect(readJson(recovered.stdout)).toMatchObject({
       complete: true,
-      state: { selections: ['records'], qmd: { totalDocuments: 0 } },
+      state: { pattern: 'records/**/*.md', qmd: { totalDocuments: 0 } },
     });
   });
 });
 
 test('CLI dot selection explicitly recovers whole-root indexing after missing scope state', async () => {
   await inWorkspace(async (fixture) => {
-    await indexWiki(fixture.root, { selections: ['records'] });
+    await indexWiki(fixture.root, { pattern: 'records/**/*.md' });
     await rm(indexPaths(fixture.root).statePath);
     const recovered = indexCommand(fixture.root, ['--rebuild', '.']);
     expect(recovered.status).toBe(0);
     expect(readJson(recovered.stdout)).toMatchObject({
       complete: true,
-      state: { selections: [], qmd: { totalDocuments: 0 } },
+      state: { pattern: '**/*.md', qmd: { totalDocuments: 0 } },
     });
     expect(readCommand(fixture.root, ['index', '--help']).stdout).toContain(
-      'files | directories | globs'
+      'pattern'
     );
   });
 });
@@ -81,23 +79,26 @@ test.each(damagedDatabases)(
   'CLI recovery stays actionable with corrupt scope and a $name database',
   async ({ damage }) => {
     await inWorkspace(async (fixture) => {
-      await indexWiki(fixture.root, { selections: ['records'] });
+      await indexWiki(fixture.root, { pattern: 'records/**/*.md' });
       const paths = indexPaths(fixture.root);
       await writeFile(paths.statePath, '{broken');
       await damage(paths.dbPath);
       expect(readCommand(fixture.root, ['status']).stdout).toContain(
-        'wiki index --rebuild <selections...>'
+        'wiki index --rebuild <pattern>'
       );
       const refused = indexCommand(fixture.root, ['--rebuild']);
       expect(refused.status).toBe(1);
       expect(readJson(refused.stdout)).toMatchObject({
-        diagnostics: [{ code: 'index.selection-unknown' }],
+        diagnostics: [{ code: 'index.pattern-unknown' }],
       });
-      const recovered = indexCommand(fixture.root, ['--rebuild', 'records']);
+      const recovered = indexCommand(fixture.root, [
+        '--rebuild',
+        'records/**/*.md',
+      ]);
       expect(recovered.status).toBe(0);
       expect(readJson(recovered.stdout)).toMatchObject({
         complete: true,
-        state: { selections: ['records'] },
+        state: { pattern: 'records/**/*.md' },
       });
     });
   }

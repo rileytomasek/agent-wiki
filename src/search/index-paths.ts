@@ -15,7 +15,7 @@ export function indexPaths(root: string): IndexPaths {
   return {
     cachePath,
     dbPath: join(cachePath, 'qmd.sqlite'),
-    mirrorPath: join(cachePath, 'search-documents'),
+    root: resolve(root),
     statePath: join(cachePath, 'index-state.json'),
   };
 }

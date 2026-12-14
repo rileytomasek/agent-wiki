@@ -16,7 +16,7 @@ export async function proveSearchModes(root: string): Promise<void> {
   const store = await createStore({
     dbPath: paths.dbPath,
     config: {
-      collections: { wiki: { path: paths.mirrorPath, pattern: '**/*.md' } },
+      collections: { wiki: { path: root, pattern: '**/*.md' } },
     },
   });
   try {

@@ -3,16 +3,16 @@ import type { IndexStatusResult } from './index-types.ts';
 import type { SearchIndexNotice } from './query-types.ts';
 
 export function indexRecoveryCommand(
-  status: Pick<IndexStatusResult, 'availability' | 'selections' | 'diagnostics'>
+  status: Pick<IndexStatusResult, 'availability' | 'pattern' | 'diagnostics'>
 ): SearchIndexNotice['recoveryCommand'] {
   const invalidState = status.diagnostics.some(
     (problem) => problem.code === 'index.state'
   );
   if (
-    status.selections === null &&
+    status.pattern === null &&
     (status.availability !== 'absent' || invalidState)
   )
-    return 'wiki index --rebuild <selections...>';
+    return 'wiki index --rebuild <pattern>';
   return status.availability === 'unknown'
     ? 'wiki index --rebuild'
     : 'wiki index';
@@ -38,7 +38,7 @@ export function requireIndex(status: IndexStatusResult): void {
       'search.index-missing',
       `No search index exists. Run ${indexRecoveryCommand(status)} first.`
     );
-  if (status.availability === 'unknown')
+  if (status.availability === 'unknown' || status.pattern === null)
     throw new OperationError(
       'search.index-unavailable',
       `The search index cannot be read. Run wiki status for details or ${indexRecoveryCommand(status)} to recreate it.`

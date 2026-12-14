@@ -1,4 +1,4 @@
-import { readFile, rm, stat } from 'node:fs/promises';
+import { readFile, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { expect, test } from 'vitest';
@@ -11,7 +11,7 @@ import { inWorkspace } from './fixtures/workspace.ts';
 
 const clock = () => new Date('2026-09-16T12:00:00Z');
 
-test('real QMD index cycles preserve authored bytes and unchanged mirror files', async () => {
+test('real QMD index cycles preserve authored bytes without generating Markdown files', async () => {
   await inWorkspace(async (fixture) => {
     const source =
       '---\ntype: doc/guide\n---\n# Orchids\n\nOrchid care.[^note]\n\n[^note]: Keep roots warm.\n';
@@ -21,9 +21,10 @@ test('real QMD index cycles preserve authored bytes and unchanged mirror files',
     const first = await indexWiki(fixture.root, options);
     expect(first.update).toMatchObject({ indexed: 2, removed: 0 });
     expect(first.state).toMatchObject({
-      coverage: { complete: true },
+      version: 3,
+      pattern: '**/*.md',
       qmd: { needsEmbedding: 2 },
-      lastCompletedAt: null,
+      complete: false,
     });
     expect((await indexedHits(fixture.root, 'orchid'))[0]?.path).toBe(
       'café %20#[a].md'
@@ -31,13 +32,17 @@ test('real QMD index cycles preserve authored bytes and unchanged mirror files',
     expect(await readFile(join(fixture.root, 'café %20#[a].md'), 'utf8')).toBe(
       source
     );
-    const mirror = join(indexPaths(fixture.root).mirrorPath, 'stable.md');
-    const before = await stat(mirror);
+    const cache = indexPaths(fixture.root).cachePath;
+    expect(
+      (await readdir(cache, { recursive: true })).filter((path) =>
+        path.endsWith('.md')
+      )
+    ).toEqual([]);
     expect((await indexWiki(fixture.root, options)).update).toMatchObject({
       unchanged: 2,
       updated: 0,
     });
-    expect((await stat(mirror)).mtimeMs).toBe(before.mtimeMs);
+    expect(await readdir(cache)).not.toContain('search-documents');
     await fixture.write('stable.md', '# Stable\n\nAmber replacement.\n');
     await fixture.write('new.md', '# New\n\nOrchid companion.\n');
     await rm(join(fixture.root, 'café %20#[a].md'));
@@ -59,8 +64,7 @@ test('empty indexing completes normally without model work', async () => {
     const result = await indexWiki(fixture.root, { clock });
     expect(result.complete).toBe(true);
     expect(result.state).toMatchObject({
-      textUpdatedAt: '2026-09-16T12:00:00.000Z',
-      lastCompletedAt: '2026-09-16T12:00:00.000Z',
+      updatedAt: '2026-09-16T12:00:00.000Z',
     });
     expect(await indexStatus(fixture.root)).toMatchObject({
       status: 'current',

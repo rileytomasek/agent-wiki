@@ -1,43 +1,28 @@
-import { rm } from 'node:fs/promises';
+import { rm, symlink, truncate } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { expect, test } from 'vitest';
 
-import { indexPaths } from '../src/search/index-paths.ts';
-import { indexWiki } from '../src/search/index.ts';
-import { indexStatus } from '../src/search/status.ts';
+import { indexStatus, indexWiki, readDocument } from '../src/index.ts';
 import { deferEmbeddings, indexedHits } from './fixtures/index.ts';
-import { failDirectory, failSource } from './fixtures/workspace-io.ts';
 import { inWorkspace } from './fixtures/workspace.ts';
 
-test('partial refresh retains unreadable indexed copies and confirms deletion without parse cache', async () => {
+const options = { embed: deferEmbeddings };
+
+test('processor failures retain the previous searchable record while other sources reconcile', async () => {
   await inWorkspace(async (fixture) => {
     await fixture.write('retained.md', '# Retained\n\nOrchid original.\n');
     await fixture.write('gone.md', '# Gone\n\nCobalt removed.\n');
-    const first = await indexWiki(fixture.root, {
-      embed: deferEmbeddings,
-      clock: () => new Date('2026-09-15T12:00:00Z'),
-    });
-    await rm(join(indexPaths(fixture.root).cachePath, 'documents.json'));
+    await indexWiki(fixture.root, options);
     await rm(join(fixture.root, 'gone.md'));
-    await fixture.write(
-      'retained.md',
-      '# Retained\n\nAmber unreadable edit.\n'
-    );
+    const path = join(fixture.root, 'retained.md');
+    await truncate(path, 10 * 1024 * 1024 + 1);
     await fixture.write('added.md', '# Added\n\nNew violet copy.\n');
-    const result = await indexWiki(fixture.root, {
-      embed: deferEmbeddings,
-      io: failSource('/retained.md'),
-      clock: () => new Date('2026-09-16T12:00:00Z'),
-    });
+    const result = await indexWiki(fixture.root, options);
     expect(result.complete).toBe(false);
-    expect(result.update).toMatchObject({
-      indexed: 1,
-      removed: 1,
-      unchanged: 1,
-    });
-    expect(result.state.baseline).toEqual(first.state.baseline);
-    expect(result.state.textUpdatedAt).toBe('2026-09-16T12:00:00.000Z');
+    expect(result.update).toMatchObject({ indexed: 1, removed: 1, skipped: 1 });
+    expect(result.diagnostics[0]?.message).toContain('10 MiB');
+    expect((await indexStatus(fixture.root)).currency).not.toBe('current');
     expect((await indexedHits(fixture.root, 'orchid'))[0]?.path).toBe(
       'retained.md'
     );
@@ -45,44 +30,34 @@ test('partial refresh retains unreadable indexed copies and confirms deletion wi
       'added.md'
     );
     expect(await indexedHits(fixture.root, 'cobalt')).toEqual([]);
-    expect(await indexedHits(fixture.root, 'amber')).toEqual([]);
-    expect(await indexStatus(fixture.root)).toMatchObject({
-      status: 'incomplete',
-      currency: 'stale',
-      lastTextUpdate: '2026-09-16T12:00:00.000Z',
+    await fixture.write('retained.md', '# Recovered\n\nAmber replacement.\n');
+    expect((await indexWiki(fixture.root, options)).update).toMatchObject({
+      skipped: 0,
+      updated: 1,
     });
-  });
-});
-
-test('unvisited directory prefixes retain mirror copies and never fabricate complete coverage', async () => {
-  await inWorkspace(async (fixture) => {
-    await fixture.write('nested/retained.md', '# Retained\n\nOrchid copy.\n');
-    await indexWiki(fixture.root, { embed: deferEmbeddings });
-    const result = await indexWiki(fixture.root, {
-      embed: deferEmbeddings,
-      io: failDirectory('/nested'),
-    });
-    expect(result.complete).toBe(false);
-    expect(result.update).toMatchObject({ unchanged: 1, removed: 0 });
-    expect((await indexedHits(fixture.root, 'orchid'))[0]?.path).toBe(
-      'nested/retained.md'
-    );
-  });
-});
-
-test('missing retained mirrors abort a partial update instead of deleting indexed snapshots', async () => {
-  await inWorkspace(async (fixture) => {
-    await fixture.write('retained.md', '# Retained\n\nOrchid snapshot.\n');
-    await indexWiki(fixture.root, { embed: deferEmbeddings });
-    await rm(indexPaths(fixture.root).mirrorPath, { recursive: true });
-    const result = await indexWiki(fixture.root, {
-      embed: deferEmbeddings,
-      io: failSource('/retained.md'),
-    });
-    expect(result).toMatchObject({ complete: false, update: null });
-    expect(result.state.coverage.complete).toBe(false);
-    expect((await indexedHits(fixture.root, 'orchid'))[0]?.path).toBe(
+    expect((await indexedHits(fixture.root, 'amber'))[0]?.path).toBe(
       'retained.md'
     );
+    expect(await indexedHits(fixture.root, 'orchid')).toEqual([]);
+    expect((await indexStatus(fixture.root)).currency).toBe('current');
+  });
+});
+
+test('direct indexing skips symlinks and hidden files while current reads can still use in-root file links', async () => {
+  await inWorkspace(async (fixture) => {
+    const root = join(fixture.root, 'wiki');
+    await fixture.write('wiki/actual.md', '# Orchid\n');
+    await fixture.write('wiki/.hidden/doc.md', '# Orchid\n');
+    await fixture.write('wiki/vendor/doc.md', '# Orchid\n');
+    await fixture.write('outside/doc.md', '# Orchid\n');
+    await symlink('actual.md', join(root, 'inside.md'));
+    await symlink('../outside/doc.md', join(root, 'outside.md'));
+    await symlink('../outside', join(root, 'external'));
+    expect((await readDocument(root, 'inside.md')).source).toBe('# Orchid\n');
+    expect((await indexWiki(root, options)).update?.indexed).toBe(1);
+    expect((await indexedHits(root, 'orchid')).map((hit) => hit.path)).toEqual([
+      'actual.md',
+    ]);
+    expect((await indexStatus(root)).currency).toBe('current');
   });
 });

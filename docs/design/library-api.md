@@ -92,67 +92,47 @@ reads and do not initialize search.
 
 ## Explicit indexing and status
 
-`indexWiki(root, { selections?, rebuild?, clock?, io?, embed? })` returns an `IndexResult`
-with `root`, `complete`, QMD `update`/`embedding` results, persisted `state`, and
-diagnostics. Production defaults call the public QMD update and embedding APIs.
-The optional `embed` callback is an integration seam for offline tests and
-callers that control embedding work; remaining QMD work still prevents a complete
-result. Invalid authored metadata remains diagnostic data, not a gate on indexing
-usable content. Projection warnings describe omitted search metadata separately.
+```ts
+import { indexWiki, indexStatus } from '@rileytomasek/agent-wiki';
 
-`selections` accepts root-relative Markdown files, recursive directories, or globs,
-using the same matching rules as validation. For example,
-`indexWiki(root, { selections: ['records/**/*.md'] })` indexes records while the
-repository root remains the boundary for reads and reference validation. Selection
-limits the search mirror and its source fingerprints; it does not change authored
-paths or the discovery rules used by other operations. An empty match is valid for
-indexing, including when the final selected document has been deleted.
+const result = await indexWiki(root, { pattern: 'records/**/*.md' });
+if (!result.complete) console.error(result.diagnostics);
+const status = await indexStatus(root);
+```
 
-Selections are normalized, deduplicated, and saved. Omission reuses the saved
-selection, including from `wiki index` and `wiki index --rebuild`; an explicit `[]`
-or `['.']` selects the whole root. New indexes default to the whole root. Source
-currency hashes only selected documents, so unrelated edits do not make search
-stale. Failed reads or scans affecting selected paths remain incomplete.
+`indexWiki(root, { pattern?, rebuild?, clock?, embed? })` returns `root`,
+`complete`, QMD `update` and `embedding` results, `state` and `diagnostics`.
+An optional `embed` callback allows offline tests to defer inference. Pending
+work still leaves the run incomplete. Use `validate` for full content diagnostics.
+QMD can reuse a prior result without invoking the processor on unchanged input.
 
-The requested selections and the successful text baseline's selections are
-recorded separately. Changing selection requires complete selected-source and
-projection coverage before reconciling the mirror. A failed scope change retains
-the prior successful text baseline and cannot claim current currency. Incomplete
-mirror reconciliation prevents a QMD update during a scope change; the next explicit
-index retries the saved request. Missing or corrupt selection state beside an existing index
-requires explicit `indexWiki` selections or `wiki index --rebuild <selections...>`
-rather than silently widening its scope. For example, `wiki index --rebuild records`
-recovers a records-only index; `wiki index --rebuild .` explicitly selects all.
-Version-one state migrates as a whole-root selection; new state uses version two.
+Starting in 0.3, pass one root-relative Markdown `pattern` in place of
+`selections`. Use `'records/**/*.md'` for a directory. Omission reuses the saved
+pattern or defaults to `'**/*.md'` for a new database. Use `'.'` to explicitly
+select the entire wiki. A valid empty match clears the collection. The
+[CLI pattern rules](cli-spec.md#root-discovery) also apply to library calls.
+Validation still accepts multiple selections and resolves references across
+the full root.
 
-State stores the last observed QMD counts with `countsAt`, `textUpdatedAt` for a
-successful QMD text reconciliation, and `lastCompletedAt` for a fully completed
-run. `baseline` holds source hashes and parser/discovery/projection/QMD versions
-from the last text update with complete source coverage. A partial reconciliation
-can advance `textUpdatedAt` while retaining the older complete baseline. Run
-stages are checkpointed atomically so interrupted work remains visibly incomplete.
+For a 0.2 database, or missing or invalid state beside an existing database,
+close open stores and call
+`indexWiki(root, { pattern: 'records/**/*.md', rebuild: true })` with the desired
+pattern. This replaces derived search data. Ordinary updates delegate source
+fingerprinting, partial failures, deletion and embedding reuse to QMD.
 
-`indexStatus(root, { io? })` returns availability, source `currency`, a summary
-`status`, saved `selections`, recorded coverage/count timestamps, pending embeddings, source changes,
-diagnostics, and two completion flags. `complete` describes the inspection's
-operational coverage; `indexComplete` describes the recorded indexing run. An
-absent index is a successful inspection. Invalid state or an unreadable source
-cannot establish current currency. A shallow SQLite-header check detects obvious
-database corruption; this is not a full SQLite integrity audit. Status reads
-source hashes without parsing Markdown or opening QMD/model runtimes.
+Version 3 state records `pattern`, `complete`, `updatedAt`, `qmd` and `digest`.
+The earlier per-source baseline, coverage counts and stage history are gone.
+`indexStatus(root)` returns `root`, `status`, `availability`, `currency`, `complete`,
+`indexComplete`, `pattern`, `pendingEmbeddings`, `updatedAt` and `diagnostics`.
+`complete` describes the status inspection. `indexComplete` describes the
+indexing run. An embedding failure can leave text current and indexing
+incomplete. The status digest covers matched paths, sizes, modification
+and change times, the processor fingerprint and the pattern. A change that
+preserves these inputs can escape detection. Always run `indexWiki` after an edit
+to let QMD check the actual bytes.
 
-Mirror reconciliation uses its own file inventory and the source scan's unvisited
-prefixes, so deleting a parse cache does not disable confirmed removals. If a
-partial scan cannot establish retained mirror copies, QMD update is refused to
-protect its existing text snapshot. Rebuild requires complete source/projection
-coverage before removing existing search data. Derived directories and mirror
-files cannot redirect indexing through symlinks.
-
-Index and move use the same exclusive workspace lock. It records a PID, host,
-and random ownership token. Acquisition never steals a preexisting lock; after
-an interrupted writer, the operator verifies that the owner stopped, removes the
-abandoned lock, and retries. This avoids time-based lease expiry or racy automatic
-lock takeover. Release verifies that ownership has not changed.
+Index and move share a workspace writer lock. Verify a prior writer has stopped
+before clearing an abandoned lock. See [recovery](../user/commands.md#check-progress-and-recover).
 
 ## Snapshot search
 
@@ -180,7 +160,14 @@ The optional `search` callback overrides normal mode routing for integrations.
 performs lexical search.
 
 Long-running callers can reuse an open store. `indexPaths(root)` returns the
-absolute paths for that root's dedicated store and derived files. Pass a store
+absolute `root`, `dbPath`, `cachePath` and `statePath`. In 0.3, the low-level
+`openSearchStore({ root, dbPath }, pattern?)` accepts the authored root in
+place of `mirrorPath`. Supply the pattern explicitly when using a custom database.
+`store.update()` registers the native document processor.
+Use `indexWiki` for a complete refresh with pattern recovery, locking,
+embeddings and status. Low-level
+`MetadataFilter` predicates use `field` in place of `key`, for example
+`{ field: 'type', operator: 'eq', value: 'doc/guide' }`. Pass a store
 opened with those paths to `searchWiki` for the same root; the caller closes it
 at shutdown. Search never closes a supplied store, including on failure, and
 never calls its update or document-embedding methods. Without `store`, each call
@@ -224,10 +211,9 @@ Search adds no custom heading breadcrumbs or footnote definitions.
 reliable truncation signal. `indexNotice` is either `null` or one notice with
 status, source `currency`, recovery command, and diagnostics. Applications can
 render those structured fields with their own recovery instructions instead of
-parsing the display message. An unavailable database suggests a
-rebuild; missing scope state requires explicit selections in that recovery command.
-`complete` describes operational
-inspection coverage, not whether the indexed snapshot is current or exhaustive.
+parsing the display message. If the saved pattern is unavailable,
+rebuild with an explicit pattern. `complete` describes the status inspection.
+It makes no claim about the currency of the snapshot or exhaustiveness of results.
 A stale snapshot remains searchable. A missing index throws an actionable
 `OperationError`; search never starts document indexing or embedding work.
 Normal query embeddings and reranking remain part of native hybrid search.

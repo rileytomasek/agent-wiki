@@ -62,39 +62,3 @@ test('derived directory symlinks cannot write or rebuild outside the wiki', asyn
     ).toBe('sentinel');
   });
 });
-
-test('a mirror directory symlink refuses ordinary indexing and rebuild', async () => {
-  await inWorkspace(async (fixture) => {
-    await fixture.directory('wiki/.agent-wiki/cache');
-    await fixture.write('outside/sentinel.md', 'sentinel');
-    const root = join(fixture.root, 'wiki');
-    await symlink(
-      '../../../outside',
-      join(root, '.agent-wiki/cache/search-documents')
-    );
-    expect((await indexWiki(root)).complete).toBe(false);
-    expect((await indexWiki(root, { rebuild: true })).complete).toBe(false);
-    expect(
-      await readFile(join(fixture.root, 'outside/sentinel.md'), 'utf8')
-    ).toBe('sentinel');
-  });
-});
-
-test('rogue mirror file symlinks never reach QMD indexing', async () => {
-  await inWorkspace(async (fixture) => {
-    await fixture.directory('wiki/.agent-wiki/cache/search-documents');
-    await fixture.write('wiki/notes.md');
-    await fixture.write('outside.md', '# Secret\n');
-    const root = join(fixture.root, 'wiki');
-    await symlink(
-      '../../../../outside.md',
-      join(root, '.agent-wiki/cache/search-documents/notes.md')
-    );
-    const result = await indexWiki(root);
-    expect(result).toMatchObject({ complete: false, update: null });
-    expect(result.diagnostics[0]?.message).toContain('symlink');
-    expect(await readFile(join(fixture.root, 'outside.md'), 'utf8')).toBe(
-      '# Secret\n'
-    );
-  });
-});

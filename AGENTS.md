@@ -24,7 +24,7 @@ Architecture sketches guide boundaries without fixing every filename or helper A
 Use `mise install --locked` and `mise exec -- bun ci` for setup. Run
 `mise exec -- bun run check` before review. `test:tooling` and `test:hooks` prove
 enforcement; `test:qmd:models` is the separate network/model integration proof.
-Keep the SDK and mise QMD pins aligned with the
+Use the official QMD package and keep its processor fingerprint aligned with the
 [recorded contract](docs/design/references/qmd-integration.md).
 
 - Keep one reusable library and thin CLI. Use Node-compatible ESM in shipped code;

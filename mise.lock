@@ -27,34 +27,6 @@ url = "https://github.com/oven-sh/bun/releases/download/bun-v1.4.2/bun-linux-x64
 checksum = "sha256:90987a3a16d7db556d886ac3d551e7b6d3edf0a1cf43acaed622e8676be1d12f"
 url = "https://github.com/oven-sh/bun/releases/download/bun-v1.4.2/bun-darwin-aarch64.zip"
 
-[[tools."http:qmd"]]
-version = "04e4dbd8245c527a88f1a8f0bda547aef9ca81fb"
-backend = "http:qmd"
-specifiers = ["04e4dbd8245c527a88f1a8f0bda547aef9ca81fb"]
-
-[tools."http:qmd".options]
-strip_components = "1"
-
-[tools."http:qmd"."platforms.linux-x64"]
-checksum = "sha256:60a6b1f7063aeca9262355c3422f47db2269bdb85c00a6b2a29d7fbf94561201"
-url = "https://github.com/tobi/qmd/archive/04e4dbd8245c527a88f1a8f0bda547aef9ca81fb.tar.gz"
-
-[tools."http:qmd"."platforms.linux-x64-baseline"]
-checksum = "sha256:60a6b1f7063aeca9262355c3422f47db2269bdb85c00a6b2a29d7fbf94561201"
-url = "https://github.com/tobi/qmd/archive/04e4dbd8245c527a88f1a8f0bda547aef9ca81fb.tar.gz"
-
-[tools."http:qmd"."platforms.linux-x64-musl"]
-checksum = "sha256:60a6b1f7063aeca9262355c3422f47db2269bdb85c00a6b2a29d7fbf94561201"
-url = "https://github.com/tobi/qmd/archive/04e4dbd8245c527a88f1a8f0bda547aef9ca81fb.tar.gz"
-
-[tools."http:qmd"."platforms.linux-x64-musl-baseline"]
-checksum = "sha256:60a6b1f7063aeca9262355c3422f47db2269bdb85c00a6b2a29d7fbf94561201"
-url = "https://github.com/tobi/qmd/archive/04e4dbd8245c527a88f1a8f0bda547aef9ca81fb.tar.gz"
-
-[tools."http:qmd"."platforms.macos-arm64"]
-checksum = "sha256:60a6b1f7063aeca9262355c3422f47db2269bdb85c00a6b2a29d7fbf94561201"
-url = "https://github.com/tobi/qmd/archive/04e4dbd8245c527a88f1a8f0bda547aef9ca81fb.tar.gz"
-
 [[tools.node]]
 version = "22.22.1"
 backend = "core:node"

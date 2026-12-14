@@ -12,7 +12,7 @@ function nativeStore() {
 
 test('keyword uses the native lexical path and preserves filters and limit', async () => {
   const store = nativeStore();
-  const filter = { key: 'type', operator: 'eq', value: 'doc/guide' } as const;
+  const filter = { field: 'type', operator: 'eq', value: 'doc/guide' } as const;
   await qmdSearch(store, 'orchid', { mode: 'keyword', filter, limit: 3 });
   expect(store.searchLex).toHaveBeenCalledExactlyOnceWith('orchid', {
     filter,
@@ -23,7 +23,7 @@ test('keyword uses the native lexical path and preserves filters and limit', asy
 
 test('semantic passes only the original lexical and vector queries without reranking', async () => {
   const store = nativeStore();
-  const filter = { key: 'type', operator: 'eq', value: 'doc/guide' } as const;
+  const filter = { field: 'type', operator: 'eq', value: 'doc/guide' } as const;
   const query = 'How does real-time care help "orchids"?';
   await qmdSearch(store, query, { mode: 'semantic', limit: 2, filter });
   expect(store.search).toHaveBeenCalledExactlyOnceWith({

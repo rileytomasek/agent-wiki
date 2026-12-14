@@ -1,51 +1,31 @@
-# QMD integration baseline
+# QMD integration contract
 
-## Selected artifact
+## Dependency
 
-The SDK uses the exact npm alias
-`@tobilu/qmd: npm:@rileytomasek/qmd-snapshot@2.8.3-snapshot.04e4dbd.0`.
-The snapshot and mise CLI both contain upstream
-[`04e4dbd8245c527a88f1a8f0bda547aef9ca81fb`](https://github.com/tobi/qmd/tree/04e4dbd8245c527a88f1a8f0bda547aef9ca81fb).
-Upstream's source manifest still says `2.8.3`; the official npm `2.8.3`
-tarball predates metadata support. A version string alone cannot prove this
-contract. `tests/index-versions.test.ts` ties the alias, snapshot manifest, index
-build identity, and mise source/checksum pins together.
+Use the exact official [`@tobilu/qmd` 2.9.0](https://github.com/tobi/qmd/releases/tag/v2.9.0)
+dependency in `package.json`. The local `mise run qmd` task uses the executable
+from that package. Runtime integration uses the public SDK. Upgrade the
+dependency, lockfile and QMD build identifier together and run the [release
+checks](../../contributing/releases.md#verification).
 
-The snapshot builder downloads the immutable source archive and verifies SHA-256
-`60a6b1f7063aeca9262355c3422f47db2269bdb85c00a6b2a29d7fbf94561201`.
-It builds in a temporary directory with upstream's frozen Bun lock and TypeScript
-5.9 toolchain, then packages compiled output, runtime resources, the upstream MIT
-license, and an `UPSTREAM.json` record. Runtime code and native dependencies are
-unchanged. Source-build scripts, development dependencies, and the build-only
-TypeScript peer are omitted. The CLI build stamp identifies the verified commit.
-Consumers do not need TypeScript to compile QMD or Agent Wiki's former Bun build
-patches. The [snapshot README](../../contributing/qmd-snapshot.md) explains the
-unofficial distribution.
+## Native collection processor
 
-Mise retains the same checksum-verified upstream archive and isolated build for
-its development CLI. It is not a runtime dependency of the published library.
-`mise.lock` records downloads for supported Linux/macOS environments.
+`openSearchStore({ root, dbPath }, pattern?)` loads QMD lazily. Each wiki uses
+absolute paths, one inline `wiki` collection rooted at the authored files, and
+one [Markdown pattern](../cli-spec.md#root-discovery). Leave global QMD
+configuration untouched. The library uses local model defaults.
 
-The repository's 48-hour dependency age policy remains in force for third-party
-packages. Only our exact, source-verified `@rileytomasek/qmd-snapshot` release is
-exempt so its own publication and integration checks can run immediately.
+Every update explicitly registers a [document processor](https://github.com/tobi/qmd/blob/v2.9.0/docs/PROCESSORS.md).
+QMD scans the collection, hashes source bytes and compares its saved processor
+fingerprint. Bump the parser or projection version whenever processing changes,
+including changes to what metadata gets indexed. QMD reuses unchanged output
+and can skip the callback entirely. For each input requiring processing, the
+callback parses the supplied bytes and emits one Markdown document under the
+stable key `_.md`. The generated frontmatter carries the original path, title
+and normalized filter values. The original body follows unchanged. Generated
+documents live inside QMD's database.
 
-When metadata support is officially published, select a tested release at least
-48 hours old, replace the npm alias and mise pin, preserve/update the recorded
-index build identity, regenerate lockfiles, and run normal checks, fresh npm/Bun
-consumers, and the real-model proof. Retire snapshot publishing at that point;
-no consumer should import the snapshot directly or require a custom adapter.
-
-## Public adapter boundary
-
-`openSearchStore` loads QMD lazily and accepts absolute `dbPath` and `mirrorPath`.
-It supplies one inline `wiki` collection with `**/*.md`. It exposes only public
-SDK operations: complete update, embedding, native filtered keyword/semantic/hybrid search,
-status, and close. It never reads private database tables or edits QMD's global
-configuration file. The public declarations use repository-owned immutable types.
-Importing Agent Wiki or running help/version does not open SQLite or load models.
-
-Generated mirror documents must contain valid metadata, for example:
+Generated metadata example
 
 ```markdown
 ---
@@ -64,28 +44,45 @@ Indexed body.
 
 `source_path` is the authoritative original identity. Do not URL-decode QMD paths
 or derive source identity from generated filenames. Missing source identity is an
-error. Filters are passed to QMD before retrieval; no post-filtering loop promises
-exhaustive results. Dates use ISO strings and missing deadlines do not match a
-deadline comparison.
+error. The virtual QMD path includes the child key and can influence lexical
+scores. Expose only the original wiki identity to callers.
 
-Always update the complete collection. QMD interprets undiscovered paths as
-deletions; narrowing the scan to changed files would remove unchanged documents.
-The adapter does not expose global collection/context mutation APIs. Although QMD
-has a process-local configuration source, the tested update/search/status paths
-read each database's collection records. Interleaving stores and closing one does
-not redirect another store.
+QMD 2.9.0 [filter conditions](https://github.com/tobi/qmd/blob/v2.9.0/src/metadata-filter.ts)
+use `field`, for example `{ field: 'category', operator: 'eq', value: 'doc' }`.
+Apply filters during native retrieval. Dates use ISO strings. Documents without
+deadlines do not match a deadline comparison.
 
-The workspace coordinator provides deterministic metadata projection, exclusive
-index locking, partial-source preservation, and explicit index/status commands.
-QMD aggregate counts alone do not establish complete indexing of an authored
-wiki; source coverage and text/embedding stages remain separately recorded.
+## Reconciliation and failure handling
+
+Update the complete configured collection. Narrowing its pattern to a list of
+changed files would retire other documents. QMD skips symlinks. A regular
+file replaced by a symlink disappears from search even if the target is still
+readable through `show`. A source over 10 MiB exceeds the processor limit.
+When a matched source fails to process, QMD retains its previous successful
+output. Throw on a missing mandatory `source_path`. Returning an empty array
+would retire the document instead. Processor skips leave the refresh incomplete.
+The per-source guarantee does not make a whole update transactional.
+
+`indexWiki` coordinates the workspace lock, update and embedding calls. It
+records the pattern, a digest of file statistics, the outcome and QMD counts.
+The digest combines each matched
+path, size, mtime and ctime with the pattern and processor fingerprint. A
+change during the text update invalidates the run. The digest provides only
+a staleness hint. Actual update decisions use QMD's
+content hashes. See the [library contract](../library-api.md#explicit-indexing-and-status)
+for rebuild and upgrade behavior.
+
+## Search results
 
 Search mapping retains indexed `body`, `bestChunk`, and `bestChunkPos`, then uses
 the exported `extractSnippet` helper. Public wiki search returns its native text
 with an indexed-content label; it does not turn generated positions into exact
 original-source lines. Titles, metadata, and review deadlines come from the
 snapshot, even when current files have changed or moved. Search totals and
-truncation are unknown rather than inferred from a bounded result window.
+truncation are unknown. [QMD 2.9.0](https://github.com/tobi/qmd/releases/tag/v2.9.0)
+caps the body returned for each search hit at 262,144 characters. A later
+match may still be found but its snippet and reranking passage can come from
+the beginning. Use `show` to inspect the current full document.
 
 ## Search modes
 
@@ -118,13 +115,3 @@ deletion operations through the package's public exports. `test:package:bun`
 repeats these workflows with a fresh isolated Bun install/cache and Bun library
 execution, including the Node CLI installed by Bun. `test:qmd:models` additionally
 exercises real embeddings and hybrid search through both installed packages.
-
-`test:qmd:models` is separate from ordinary tests. The macOS/Node 24.21.0
-proof on 2026-09-16 indexed and embedded three documents through `indexWiki`
-without errors, reported current status with zero pending embeddings, and ranked
-the garden document first for a semantic cold-weather plant query through the
-actual `wiki search --json` executable. It also verified native snippets, literal
-Unicode/percent/hash paths, filters, limits, scores, and one valid JSON result.
-It uses QMD's default EmbeddingGemma 300M, query-expansion 1.7B, and Qwen3 reranker
-models, cached under `.cache/model-smoke`. CI compatibility jobs exercise native
-SQLite and packaging without downloading inference models.

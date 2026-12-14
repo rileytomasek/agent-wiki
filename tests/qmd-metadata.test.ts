@@ -1,3 +1,6 @@
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
 import { expect, test } from 'vitest';
 
 import { openSearchStore } from '../src/index.ts';
@@ -27,9 +30,9 @@ test('native metadata filters preserve literal original paths', async () => {
       filter: {
         operator: 'and',
         operands: [
-          { key: 'type', operator: 'eq', value: 'doc/guide' },
-          { key: 'about', operator: 'eq', value: 'projects/orchid.md' },
-          { key: 'stale_after', operator: 'lte', value: '2026-09-15' },
+          { field: 'type', operator: 'eq', value: 'doc/guide' },
+          { field: 'about', operator: 'eq', value: 'projects/orchid.md' },
+          { field: 'stale_after', operator: 'lte', value: '2026-09-15' },
         ],
       },
     });
@@ -50,24 +53,27 @@ test('native metadata filters preserve literal original paths', async () => {
   }
 });
 
-test('rejects relative locations and documents without original path metadata', async () => {
+test('rejects relative locations and prevents authored metadata from spoofing path identity', async () => {
   const fixture = await createFixture();
   await expect(
     openSearchStore({ ...fixture.paths, dbPath: 'relative.sqlite' })
   ).rejects.toThrow('must be absolute');
   await expect(
-    openSearchStore({ ...fixture.paths, mirrorPath: 'relative' })
+    openSearchStore({ ...fixture.paths, root: 'relative' })
   ).rejects.toThrow('must be absolute');
-  await fixture.write('missing.md', { source_path: '' });
+  await writeFile(
+    join(fixture.paths.root, 'actual.md'),
+    '---\nqmd:\n  metadata: {source_path: forged.md}\n---\n# Orchid\n'
+  );
   const store = await openSearchStore(fixture.paths);
   try {
     await store.update();
-    await expect(store.searchLex('orchid')).rejects.toThrow('source_path');
+    expect((await store.searchLex('orchid'))[0]?.path).toBe('actual.md');
     await expect(
       store.search('orchid', {
-        filter: { key: '', operator: 'eq', value: 'bad' },
+        filter: { field: '', operator: 'eq', value: 'bad' },
       })
-    ).rejects.toThrow('key');
+    ).rejects.toThrow(/field|key/u);
   } finally {
     await store.close();
     await fixture.dispose();

@@ -57,28 +57,25 @@ assert.equal(
 await assert.rejects(searchWiki(wikiRoot, 'orchid'), {
   code: 'search.index-missing',
 });
-const mirrorPath = resolve('mirror');
-await mkdir(mirrorPath);
+const root = resolve('store');
+await mkdir(root);
 const path = 'literal café %20#[a].md';
-const documentPath = resolve(mirrorPath, path);
+const documentPath = resolve(root, path);
 await writeFile(
   documentPath,
-  `---\nqmd:\n  metadata: ${JSON.stringify({
-    source_path: path,
-    type: 'doc/guide',
-  })}\n---\n# Orchids\n\nKeep orchid roots warm.\n`
+  '---\ntype: doc/guide\n---\n# Greenhouse\n\nKeep orchid roots warm.\n'
 );
 const store = await openSearchStore({
   dbPath: resolve('index.sqlite'),
-  mirrorPath,
+  root,
 });
 try {
   assert.equal((await store.update()).indexed, 1);
   const hits = await store.searchLex('orchid', {
-    filter: { key: 'type', operator: 'eq', value: 'doc/guide' },
+    filter: { field: 'type', operator: 'eq', value: 'doc/guide' },
   });
   assert.equal(hits[0]?.path, path);
-  assert.ok(hits[0].snippet.includes('orchid'));
+  assert.ok(hits[0].snippet.includes('Keep orchid roots warm.'));
   assert.equal((await store.status()).needsEmbedding, 1);
   await rm(documentPath);
   assert.equal((await store.update()).removed, 1);

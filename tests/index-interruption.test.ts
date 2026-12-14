@@ -23,13 +23,11 @@ test('a terminated writer leaves searchable text and an honest checkpoint until 
     const interrupted = await indexStatus(fixture.root);
     expect(interrupted).toMatchObject({
       status: 'incomplete',
-      currency: 'current',
+      currency: 'unknown',
       indexComplete: false,
-      run: { stage: 'embed' },
-      pendingEmbeddings: 1,
-      lastCompletedAt: null,
+      pendingEmbeddings: null,
     });
-    expect(interrupted.lastTextUpdate).not.toBeNull();
+    expect(interrupted.updatedAt).toBeNull();
     const inspected = readCommand(fixture.root, ['status', '--json']);
     expect(inspected.status).toBe(0);
     expect(inspected.stderr).toBe('');
@@ -48,7 +46,7 @@ test('a terminated writer leaves searchable text and an honest checkpoint until 
     const retried = await indexWiki(fixture.root, { embed: deferEmbeddings });
     expect(retried.update).toMatchObject({ unchanged: 1 });
     expect(retried.complete).toBe(false);
-    expect(retried.state.run.stage).toBe('failed');
+    expect(retried.state.complete).toBe(false);
     expect(retried.state.qmd?.needsEmbedding).toBe(1);
     await expect(readFile(lockPath)).rejects.toMatchObject({ code: 'ENOENT' });
     expect(await readFile(join(fixture.root, 'recovery.md'), 'utf8')).toBe(

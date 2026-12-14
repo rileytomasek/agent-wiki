@@ -27,12 +27,8 @@ test.each([
         removed: 1,
         skipped: 0,
       });
-      expect(result.state.coverage).toMatchObject({
-        projected: 1,
-        complete: true,
-      });
       expect(result.diagnostics.map((diagnostic) => diagnostic.code)).toEqual([
-        'index.embeddings',
+        'index.update',
       ]);
       expect(await indexedHits(fixture.root, 'orchid')).toEqual([]);
       expect(

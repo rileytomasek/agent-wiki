@@ -78,4 +78,4 @@ jobs:
       - run: mise exec node@${{ matrix.node }} -- bun run build
       - run: mise exec node@${{ matrix.node }} -- bun run test:package
       - run: mise exec node@${{ matrix.node }} -- bun run test:package:bun
-      - run: mise exec node@${{ matrix.node }} -- qmd --version
+      - run: mise exec node@${{ matrix.node }} -- node_modules/.bin/qmd --version

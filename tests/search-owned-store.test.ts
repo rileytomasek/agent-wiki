@@ -14,7 +14,7 @@ test('repeated high-level lexical searches reuse the caller store without openin
   await inWorkspace(async (fixture) => {
     await fixture.write('records/one.md', '# Record\n\nOrchid record.\n');
     await indexWiki(fixture.root, {
-      selections: ['records'],
+      pattern: 'records/**/*.md',
       embed: deferEmbeddings,
     });
     const store = await openSearchStore(indexPaths(fixture.root));
@@ -78,7 +78,7 @@ test('an open store observes explicit ordinary updates and preserves stale snaps
   await inWorkspace(async (fixture) => {
     await fixture.write('records/one.md', '# Record\n\nOrchid original.\n');
     await indexWiki(fixture.root, {
-      selections: ['records'],
+      pattern: 'records/**/*.md',
       embed: deferEmbeddings,
     });
     const store = await openSearchStore(indexPaths(fixture.root));

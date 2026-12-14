@@ -2,7 +2,12 @@ import { isAbsolute } from 'node:path';
 
 import type { extractSnippet } from '@tobilu/qmd';
 
+import { inspectPath } from '../workspace/io.ts';
+import { allMarkdown, checkBase, indexPattern } from './currency.ts';
+import { indexPaths } from './index-paths.ts';
+import { readIndexState } from './index-state.ts';
 import type { Metadata } from './metadata.ts';
+import { wikiProcessor } from './processor.ts';
 import { qmdSearch } from './qmd-search.ts';
 import type { SearchHit, SearchStore, StorePaths } from './types.ts';
 
@@ -48,20 +53,28 @@ function mapHit(
 }
 
 /** QMD and its native/model dependencies load only when a store is opened. */
-export async function openSearchStore(paths: StorePaths): Promise<SearchStore> {
-  if (!isAbsolute(paths.dbPath) || !isAbsolute(paths.mirrorPath)) {
-    throw new Error('Search database and mirror paths must be absolute');
+export async function openSearchStore(
+  paths: StorePaths,
+  scope?: string
+): Promise<SearchStore> {
+  if (!isAbsolute(paths.dbPath) || !isAbsolute(paths.root)) {
+    throw new Error('Search database and wiki root paths must be absolute');
   }
+  const pattern =
+    scope === undefined ? await savedPattern(paths) : indexPattern(scope);
   const { createStore, extractSnippet: snippet } = await import('@tobilu/qmd');
   const store = await createStore({
     dbPath: paths.dbPath,
     config: {
-      collections: { wiki: { path: paths.mirrorPath, pattern: '**/*.md' } },
+      collections: { wiki: { path: paths.root, pattern } },
     },
   });
   return {
     // Always scan the whole collection: QMD infers deletions from missing paths.
-    update: () => store.update(),
+    update: async (diagnostics = []) => {
+      await checkBase(paths.root, pattern);
+      return store.update({ processors: { wiki: wikiProcessor(diagnostics) } });
+    },
     embed: () => store.embed(),
     searchLex: async (query, options) => {
       const hits = await store.searchLex(query, options);
@@ -74,4 +87,18 @@ export async function openSearchStore(paths: StorePaths): Promise<SearchStore> {
     status: () => store.getStatus(),
     close: () => store.close(),
   };
+}
+
+async function savedPattern(paths: StorePaths): Promise<string> {
+  if (paths.dbPath !== indexPaths(paths.root).dbPath) return allMarkdown;
+  const saved = await readIndexState(paths.root);
+  if (saved.state !== null) return saved.state.pattern;
+  if (
+    saved.diagnostics.length > 0 ||
+    (await inspectPath(paths.dbPath)) !== null
+  )
+    throw new Error(
+      'Missing or invalid saved index. Run wiki index --rebuild <pattern>.'
+    );
+  return allMarkdown;
 }

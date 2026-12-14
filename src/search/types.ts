@@ -1,9 +1,10 @@
+import type { Diagnostic } from '../documents/types.ts';
 import type { Metadata, MetadataFilter } from './metadata.ts';
 
-/** Absolute, caller-owned paths. The mirror contains generated qmd.metadata. */
+/** Absolute, caller-owned paths. The root contains authored Markdown. */
 export interface StorePaths {
   readonly dbPath: string;
-  readonly mirrorPath: string;
+  readonly root: string;
 }
 
 export type SearchMode = 'keyword' | 'semantic' | 'hybrid';
@@ -53,7 +54,7 @@ export interface SearchStatus {
 
 /** Integration baseline. Workspace projection and index coordination live above it. */
 export interface SearchStore {
-  update(): Promise<UpdateResult>;
+  update(diagnostics?: Diagnostic[]): Promise<UpdateResult>;
   embed(): Promise<EmbeddingResult>;
   searchLex(
     query: string,

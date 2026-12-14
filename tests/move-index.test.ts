@@ -40,11 +40,6 @@ test('current reads see moved sources while search remains the explicit indexed 
     );
     const state = await indexStatus(root);
     expect(state.currency).toBe('stale');
-    expect(state.changes).toEqual({
-      added: ['new.md'],
-      changed: [],
-      removed: ['old.md'],
-    });
     expect((await indexedHits(root, 'Orchid'))[0]?.path).toBe('old.md');
     await indexWiki(root, { embed: deferEmbeddings });
     expect((await indexedHits(root, 'Orchid'))[0]?.path).toBe('new.md');
