@@ -121,7 +121,10 @@ pattern. This replaces derived search data. Ordinary updates delegate source
 fingerprinting, partial failures, deletion and embedding reuse to QMD.
 
 Version 3 state records `pattern`, `complete`, `updatedAt`, `qmd` and `digest`.
-The earlier per-source baseline, coverage counts and stage history are gone.
+An optional verification hash on disk lets `indexWiki` reuse verified text.
+The first refresh of an older version 3 index populates this hash automatically.
+On reuse, `update` reports all documents unchanged with zero additions, edits,
+skips and removals. Embedding and final status still run through QMD.
 `indexStatus(root)` returns `root`, `status`, `availability`, `currency`, `complete`,
 `indexComplete`, `pattern`, `pendingEmbeddings`, `updatedAt` and `diagnostics`.
 `complete` describes the status inspection. `indexComplete` describes the
@@ -129,7 +132,7 @@ indexing run. An embedding failure can leave text current and indexing
 incomplete. The status digest covers matched paths, sizes, modification
 and change times, the processor fingerprint and the pattern. A change that
 preserves these inputs can escape detection. Always run `indexWiki` after an edit
-to let QMD check the actual bytes.
+to check the actual bytes.
 
 Index and move share a workspace writer lock. Verify a prior writer has stopped
 before clearing an abandoned lock. See [recovery](../user/commands.md#check-progress-and-recover).
@@ -173,9 +176,20 @@ embeddings and status. Low-level
 `{ field: 'type', operator: 'eq', value: 'doc/guide' }`. Pass a store
 opened with those paths to `searchWiki` for the same root; the caller closes it
 at shutdown. Search never closes a supplied store, including on failure, and
-never calls its update or document-embedding methods. Without `store`, each call
-opens and closes its own store. Reuse keeps QMD's model context available between
-requests; QMD still controls its native idle-model disposal policy.
+never calls its update or document-embedding methods. Calls started together
+for the same root share a freshness inspection and, when no store is supplied,
+one temporary store until the last query settles. Use this pattern for independent queries.
+
+```ts
+const results = await Promise.all(
+  queries.map((query) => searchWiki(root, query, { mode: 'keyword' }))
+);
+```
+
+After an await, a new search inspects freshness again. An open store can reuse
+its last small semantic or hybrid result for identical requests while the
+database remains unchanged. Each call still derives the review date and index
+notice. QMD controls its native idle-model disposal policy.
 
 ```ts
 import {

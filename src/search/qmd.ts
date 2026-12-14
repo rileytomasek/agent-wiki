@@ -9,7 +9,8 @@ import type {
 
 import { allMarkdown, checkBase, indexPattern } from './currency.ts';
 import { indexPaths } from './index-paths.ts';
-import { savedPattern } from './index-state.ts';
+import { savedIndex } from './index-state.ts';
+import { modelSearch } from './model-search.ts';
 import { wikiProcessor } from './processor.ts';
 import { qmdSearch } from './qmd-search.ts';
 import type { SearchHit, SearchStore, StorePaths } from './types.ts';
@@ -58,7 +59,7 @@ export async function openSearchStore(
   if (scope !== undefined) return openIndexedStore(paths, indexPattern(scope));
   const fallback =
     paths.dbPath === indexPaths(paths.root).dbPath
-      ? await savedPattern(paths.root)
+      ? (await savedIndex(paths.root))?.pattern
       : undefined;
   return openIndexedStore(paths, undefined, fallback);
 }
@@ -86,9 +87,8 @@ export async function openIndexedStore(
     embed: () => store.embed(),
     searchLex: (query, options) =>
       search(query, { ...options, mode: 'keyword' }),
-    search,
+    ...modelSearch(paths.dbPath, search, () => store.close()),
     status: () => store.getStatus(),
-    close: () => store.close(),
   };
 }
 

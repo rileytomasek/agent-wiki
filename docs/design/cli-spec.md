@@ -46,7 +46,7 @@ saved pattern. Use `.` to request the whole wiki explicitly. If an existing
 database has missing, damaged or pre-0.3 state, require a rebuild with an explicit
 pattern, for example `wiki index --rebuild 'records/**/*.md'`.
 Status compares each matched path, size, mtime and ctime with the last update. This can miss edits that
-preserve those statistics. An explicit `wiki index` lets QMD check source bytes.
+preserve those statistics. An explicit `wiki index` checks source bytes.
 
 ## Validation and freshness
 

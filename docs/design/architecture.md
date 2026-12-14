@@ -297,7 +297,9 @@ Search displays an indexed snapshot. `show` reads the current file. Avoid mainta
 
 1. Acquire the workspace writer lock. Resolve the saved or requested pattern
    and record an incomplete run.
-2. Update the full configured QMD collection with the Agent Wiki processor.
+2. Verify the [unchanged collection](references/qmd-integration.md#reconciliation-and-failure-handling)
+   against the saved source and database fingerprint. Otherwise update the
+   full configured QMD collection with the Agent Wiki processor.
    QMD fingerprints input bytes, checks processor identity, reuses unchanged
    output and reconciles removals. Passing only changed files would change
    the scope and retire previously indexed documents.[^qmd-indexing]
@@ -318,7 +320,7 @@ query embedding and reranking.
 
 Status uses a digest of matched file statistics for an inexpensive indication
 of changes. An unchanged digest cannot guarantee identical contents. Only
-explicit indexing lets QMD fingerprint source bytes. Status reports pending
+explicit indexing checks the source bytes. Status reports pending
 embeddings separately and does not create a missing database or run inference.
 
 Search emits at most one index notice. A missing index requires an explicit

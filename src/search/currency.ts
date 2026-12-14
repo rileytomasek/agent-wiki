@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 
-import glob from 'fast-glob';
+import glob, { type Entry } from 'fast-glob';
 
 import { PARSER_VERSION } from '../documents/parse.ts';
 import type { Diagnostic } from '../documents/types.ts';
@@ -42,12 +42,11 @@ export async function checkBase(root: string, pattern: string): Promise<void> {
     throw new Error('Index pattern cannot descend through a symlink');
 }
 
-/** Staleness hint only. QMD independently hashes the input bytes when updating. */
-export async function sourceDigest(
+export async function scanSources(
   root: string,
   pattern: string,
   diagnostics?: Diagnostic[]
-): Promise<string> {
+): Promise<{ digest: string; files: readonly Entry[] }> {
   await checkBase(root, pattern);
   const entries = await glob(pattern, {
     cwd: root,
@@ -57,17 +56,17 @@ export async function sourceDigest(
     dot: false,
     ignore: ['**/node_modules/**', '**/vendor/**', '**/dist/**', '**/build/**'],
   });
-  const rows = entries
-    .filter((entry) => {
-      if (entry.dirent.isSymbolicLink())
-        diagnostics?.push({
-          code: 'index.symlink',
-          severity: 'warning',
-          path: entry.path,
-          message: 'QMD excludes symbolic links from search.',
-        });
-      return entry.dirent.isFile();
-    })
+  const files = entries.filter((entry) => {
+    if (entry.dirent.isSymbolicLink())
+      diagnostics?.push({
+        code: 'index.symlink',
+        severity: 'warning',
+        path: entry.path,
+        message: 'QMD excludes symbolic links from search.',
+      });
+    return entry.dirent.isFile();
+  });
+  const rows = files
     .map((entry) =>
       JSON.stringify([
         entry.path,
@@ -77,7 +76,16 @@ export async function sourceDigest(
       ])
     )
     .toSorted();
-  return createHash('sha256')
+  const digest = createHash('sha256')
     .update(JSON.stringify([fingerprint, pattern, rows]))
     .digest('hex');
+  return { digest, files };
+}
+
+/** Offline currency is a hint. Index reuse additionally verifies all source bytes. */
+export async function sourceDigest(
+  root: string,
+  pattern: string
+): Promise<string> {
+  return (await scanSources(root, pattern)).digest;
 }

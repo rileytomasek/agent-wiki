@@ -87,6 +87,35 @@ creation is excluded. Warm reads still hash current source bytes. These results
 describe the previous indexing implementation. Measure the native processor
 with the current benchmark before comparing update costs.
 
+### Search and refresh comparison
+
+Run `mise exec -- bun run benchmark:search` for JSON samples on the same
+1,000-document corpus. Use `mise exec -- bun run benchmark:search --models`
+separately for a three-document local-model probe. Use the same script on
+both revisions. Compare medians, the complete keyword result hash and the
+ordered model result paths. Each model repeat must equal its initial result.
+
+Observed on Apple M4, macOS arm64, Node 24.21.0 and QMD 2.9.0.
+The baseline is `546a46c`. The first six rows defer embedding. The last two
+time five repeats after the first model query on an open store.
+
+| Operation                              | Samples |  Baseline | With reuse |
+| -------------------------------------- | ------: | --------: | ---------: |
+| Rebuild text                           |       3 |  2,504 ms |   2,601 ms |
+| Refresh unchanged text                 |      11 | 262.32 ms |   22.98 ms |
+| Edit one document and refresh          |       5 | 268.09 ms |  283.09 ms |
+| Single keyword query                   |      11 |   2.64 ms |    2.69 ms |
+| 32 distinct concurrent keyword queries |      11 |  87.96 ms |    8.37 ms |
+| Same batch with a borrowed store       |      11 |  73.95 ms |    7.42 ms |
+| Repeated semantic query                |       5 |   8.72 ms |    0.63 ms |
+| Repeated hybrid query                  |       5 |  29.03 ms |    0.56 ms |
+
+Rebuilds and edits pay for verification reads as well as QMD processing.
+The batch uses selective queries matching numbered notes. Less selective
+searches can spend more time in QMD itself. A model query that changes the
+database can require another native retrieval before its result is reusable.
+These timings exclude CLI startup and model downloads.
+
 ## Material implementation decisions
 
 1. Search follows the approved QMD-native contract. Snippets refer to indexed

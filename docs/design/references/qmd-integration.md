@@ -74,9 +74,27 @@ records the pattern, a digest of file statistics, the outcome and QMD counts.
 The digest combines each matched
 path, size, mtime and ctime with the pattern and processor fingerprint. A
 change during the text update invalidates the run. The digest provides only
-a staleness hint. Actual update decisions use QMD's
-content hashes. See the [library contract](../library-api.md#explicit-indexing-and-status)
+a staleness hint.
+
+During indexing, read the matched files with bounded concurrency. Combine
+their ordered SHA-256 hashes with the statistics digest and the identities,
+sizes and timestamps of SQLite and its write-ahead log. Persist one verification
+hash after a successful text update. Matching hashes allow the next refresh to
+skip the whole collection update. Always retry embeddings and read QMD status.
+Missing verification, unreadable files, pending metadata, changes and rebuilds
+take the normal QMD path. A checkpoint or cache write can cause an extra update.
+See the [library contract](../library-api.md#explicit-indexing-and-status)
 for rebuild and upgrade behavior.
+
+## Query reuse
+
+Calls for a root before the next microtask share one inspection. A temporary
+store closes after its last reader finishes. Caller-owned stores remain separate.
+An open store retains at most one semantic or hybrid result of up to ten hits.
+Compare query, mode, filter, limit and SQLite and WAL file statistics. Cache
+only successful responses when those statistics match before and after retrieval.
+Return independent copies, and release retained hits on close. Keyword searches
+always call QMD. Review dates and currency notices stay outside the cached hits.
 
 ## Search results
 

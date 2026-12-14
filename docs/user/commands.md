@@ -67,8 +67,9 @@ wiki index 'records/**/*.md' --root /path/to/repository
 
 `index` creates a dedicated database and generates missing embeddings using
 QMD's local models. The first run may download models. A processor converts
-each matching file in memory. QMD checks file contents, reuses unchanged
-results and removes deleted documents. Indexing leaves authored files alone.
+changed files in memory. Indexing checks source bytes and reuses verified
+text. QMD handles edits, removals and pending embeddings. Indexing leaves
+authored files alone.
 
 ### Choose what to index
 

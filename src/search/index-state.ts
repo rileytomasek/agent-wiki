@@ -5,12 +5,14 @@ import { OperationError } from '../operations/errors.ts';
 import { isRecord } from '../workspace/cache-shapes.ts';
 import { atomicWrite, cacheDirectory } from '../workspace/derived.ts';
 import { inspectPath, operationProblem } from '../workspace/io.ts';
-import { allMarkdown, indexPattern } from './currency.ts';
+import { indexPattern } from './currency.ts';
 import { indexPaths } from './index-paths.ts';
 import type { IndexState } from './index-types.ts';
 
+export type SavedState = IndexState & { readonly verification?: string };
+
 interface StateRead {
-  readonly state: IndexState | null;
+  readonly state: SavedState | null;
   readonly diagnostics: readonly Diagnostic[];
 }
 
@@ -29,7 +31,7 @@ function nullableString(value: unknown): value is string | null {
   return value === null || typeof value === 'string';
 }
 
-function parseIndexState(value: unknown): IndexState | undefined {
+function parseIndexState(value: unknown): SavedState | undefined {
   if (!isRecord(value)) return undefined;
   const { version, pattern, complete, digest, updatedAt, qmd } = value;
   if (
@@ -44,6 +46,9 @@ function parseIndexState(value: unknown): IndexState | undefined {
   return {
     version,
     pattern: indexPattern(pattern),
+    ...(typeof value['verification'] === 'string'
+      ? { verification: value['verification'] }
+      : {}),
     complete,
     digest,
     updatedAt,
@@ -52,9 +57,9 @@ function parseIndexState(value: unknown): IndexState | undefined {
 }
 
 /** Never infer whole-wiki scope from an unreadable or legacy managed index. */
-export async function savedPattern(root: string): Promise<string> {
+export async function savedIndex(root: string): Promise<SavedState | null> {
   const saved = await readIndexState(root);
-  if (saved.state !== null) return saved.state.pattern;
+  if (saved.state !== null) return saved.state;
   if (
     saved.diagnostics.length > 0 ||
     (await inspectPath(indexPaths(root).dbPath)) !== null
@@ -63,7 +68,7 @@ export async function savedPattern(root: string): Promise<string> {
       'index.pattern-unknown',
       'Index pattern unavailable. Run wiki index --rebuild <pattern> (. selects the whole wiki).'
     );
-  return allMarkdown;
+  return null;
 }
 
 export async function readIndexState(root: string): Promise<StateRead> {
@@ -89,7 +94,7 @@ export async function readIndexState(root: string): Promise<StateRead> {
 
 export async function writeIndexState(
   root: string,
-  state: IndexState
+  state: SavedState
 ): Promise<void> {
   await cacheDirectory(root, true);
   await atomicWrite(indexPaths(root).statePath, `${JSON.stringify(state)}\n`);
