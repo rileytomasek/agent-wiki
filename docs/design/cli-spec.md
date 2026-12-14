@@ -34,8 +34,8 @@ as `wiki index 'records/**/*.md'`. A directory alone is invalid. Use forward sla
 and simple wildcards (`*`, `**`, `?`). Reject absolute paths, empty or
 dot-prefixed segments, outer whitespace, control characters, backslashes,
 colons, commas, exclamation points, braces, parentheses and brackets.
-A symlink in the literal directory prefix fails the update. Elsewhere QMD
-excludes symlinks silently.
+A symlink in the literal directory prefix fails the update. The index command warns
+when a matching entry is a symlink and excludes it from search.
 The pattern controls only the search collection. The full wiki remains available
 for reference resolution. Empty matches remove previously indexed documents
 outside the new set. QMD skips symlinks, hidden paths and build or dependency

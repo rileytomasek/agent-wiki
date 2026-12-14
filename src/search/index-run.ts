@@ -13,7 +13,7 @@ export async function runIndex(
   pattern: string
 ): Promise<IndexResult> {
   const diagnostics: Diagnostic[] = [];
-  const digest = await sourceDigest(root, pattern);
+  const digest = await sourceDigest(root, pattern, diagnostics);
   let state: IndexState = {
     version: 3,
     pattern,

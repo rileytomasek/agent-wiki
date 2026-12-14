@@ -85,8 +85,8 @@ Reads, reference checks and validation still use the full wiki root.
 Search indexes regular files only. QMD skips symlinks, hidden paths,
 `node_modules`, `vendor`, `dist` and `build`. Use a regular file in a visible
 directory if you want a document to appear in search. A symlink in the
-fixed directory prefix of a pattern causes an error. QMD excludes other
-symlinks without a per-file warning. A file over 10 MiB
+fixed directory prefix of a pattern causes an error. The index command warns about
+matching symlink entries and skips them. A file over 10 MiB
 exceeds the processor input limit.
 
 ### Check progress and recover

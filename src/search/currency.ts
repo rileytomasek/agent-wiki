@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import glob from 'fast-glob';
 
 import { PARSER_VERSION } from '../documents/parse.ts';
+import type { Diagnostic } from '../documents/types.ts';
 import { OperationError } from '../operations/errors.ts';
 import { inspectPath } from '../workspace/io.ts';
 import { PROJECTION_VERSION, QMD_BUILD } from './projection.ts';
@@ -44,18 +45,29 @@ export async function checkBase(root: string, pattern: string): Promise<void> {
 /** Staleness hint only. QMD independently hashes the input bytes when updating. */
 export async function sourceDigest(
   root: string,
-  pattern: string
+  pattern: string,
+  diagnostics?: Diagnostic[]
 ): Promise<string> {
   await checkBase(root, pattern);
   const entries = await glob(pattern, {
     cwd: root,
     stats: true,
     followSymbolicLinks: false,
-    onlyFiles: true,
+    onlyFiles: false,
     dot: false,
     ignore: ['**/node_modules/**', '**/vendor/**', '**/dist/**', '**/build/**'],
   });
   const rows = entries
+    .filter((entry) => {
+      if (entry.dirent.isSymbolicLink())
+        diagnostics?.push({
+          code: 'index.symlink',
+          severity: 'warning',
+          path: entry.path,
+          message: 'QMD excludes symbolic links from search.',
+        });
+      return entry.dirent.isFile();
+    })
     .map((entry) =>
       JSON.stringify([
         entry.path,

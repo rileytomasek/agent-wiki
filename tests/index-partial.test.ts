@@ -54,7 +54,14 @@ test('direct indexing skips symlinks and hidden files while current reads can st
     await symlink('../outside/doc.md', join(root, 'outside.md'));
     await symlink('../outside', join(root, 'external'));
     expect((await readDocument(root, 'inside.md')).source).toBe('# Orchid\n');
-    expect((await indexWiki(root, options)).update?.indexed).toBe(1);
+    const refreshed = await indexWiki(root, options);
+    expect(refreshed.update?.indexed).toBe(1);
+    expect(
+      refreshed.diagnostics
+        .filter((d) => d.code === 'index.symlink')
+        .map((d) => d.path)
+        .toSorted()
+    ).toEqual(['inside.md', 'outside.md']);
     expect((await indexedHits(root, 'orchid')).map((hit) => hit.path)).toEqual([
       'actual.md',
     ]);
