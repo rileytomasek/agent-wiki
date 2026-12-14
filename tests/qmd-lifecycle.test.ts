@@ -72,3 +72,60 @@ test('an empty store has no embedding work and closes cleanly', async () => {
     await fixture.dispose();
   }
 });
+
+test('reopening a custom database keeps the QMD collection scope', async () => {
+  const fixture = await createFixture();
+  try {
+    await fixture.write('records/one.md');
+    await fixture.write('outside.md');
+    const first = await openSearchStore(fixture.paths, 'records/**/*.md');
+    try {
+      expect(await first.update()).toMatchObject({ indexed: 1 });
+    } finally {
+      await first.close();
+    }
+    const reader = await openSearchStore(fixture.paths, '.');
+    await reader.close();
+    await fixture.write('records/two.md');
+    const reopened = await openSearchStore(fixture.paths);
+    try {
+      expect(await reopened.update()).toMatchObject({
+        indexed: 1,
+        unchanged: 1,
+      });
+      const hits = await reopened.searchLex('orchid', { mode: 'hybrid' });
+      expect(hits.map((hit) => hit.path).toSorted()).toEqual([
+        'records/one.md',
+        'records/two.md',
+      ]);
+    } finally {
+      await reopened.close();
+    }
+  } finally {
+    await fixture.dispose();
+  }
+});
+
+test('a custom database cannot update another wiki root', async () => {
+  const fixture = await createFixture();
+  try {
+    await fixture.write('one.md');
+    const store = await openSearchStore(fixture.paths);
+    try {
+      await store.update();
+    } finally {
+      await store.close();
+    }
+    const other = await openSearchStore({
+      ...fixture.paths,
+      root: fixture.directory,
+    });
+    try {
+      await expect(other.update()).rejects.toThrow('dedicated wiki database');
+    } finally {
+      await other.close();
+    }
+  } finally {
+    await fixture.dispose();
+  }
+});

@@ -1,28 +1,27 @@
 import { readFile } from 'node:fs/promises';
 
 import type { Diagnostic } from '../documents/types.ts';
+import { OperationError } from '../operations/errors.ts';
+import { isRecord } from '../workspace/cache-shapes.ts';
 import { atomicWrite, cacheDirectory } from '../workspace/derived.ts';
 import { inspectPath, operationProblem } from '../workspace/io.ts';
-import { indexPattern } from './currency.ts';
+import { allMarkdown, indexPattern } from './currency.ts';
 import { indexPaths } from './index-paths.ts';
 import type { IndexState } from './index-types.ts';
-export interface StateRead {
+
+interface StateRead {
   readonly state: IndexState | null;
   readonly diagnostics: readonly Diagnostic[];
 }
 
 function isStatus(value: unknown): value is IndexState['qmd'] {
-  if (value === null) return true;
-  if (typeof value !== 'object') return false;
   return (
-    'totalDocuments' in value &&
-    typeof value.totalDocuments === 'number' &&
-    'needsEmbedding' in value &&
-    typeof value.needsEmbedding === 'number' &&
-    'pendingMetadata' in value &&
-    typeof value.pendingMetadata === 'number' &&
-    'hasVectorIndex' in value &&
-    typeof value.hasVectorIndex === 'boolean'
+    value === null ||
+    (isRecord(value) &&
+      typeof value['totalDocuments'] === 'number' &&
+      typeof value['needsEmbedding'] === 'number' &&
+      typeof value['pendingMetadata'] === 'number' &&
+      typeof value['hasVectorIndex'] === 'boolean')
   );
 }
 
@@ -30,43 +29,41 @@ function nullableString(value: unknown): value is string | null {
   return value === null || typeof value === 'string';
 }
 
-function header(
-  value: unknown
-): value is Pick<IndexState, 'version' | 'pattern' | 'complete'> {
-  if (
-    typeof value !== 'object' ||
-    value === null ||
-    !('version' in value) ||
-    value.version !== 3
-  )
-    return false;
-  return (
-    'pattern' in value &&
-    typeof value.pattern === 'string' &&
-    'complete' in value &&
-    typeof value.complete === 'boolean'
-  );
-}
 function parseIndexState(value: unknown): IndexState | undefined {
-  if (!header(value)) return undefined;
+  if (!isRecord(value)) return undefined;
+  const { version, pattern, complete, digest, updatedAt, qmd } = value;
   if (
-    !('digest' in value) ||
-    !('updatedAt' in value) ||
-    !('qmd' in value) ||
-    !isStatus(value.qmd)
+    version !== 3 ||
+    typeof pattern !== 'string' ||
+    typeof complete !== 'boolean' ||
+    !nullableString(digest) ||
+    !nullableString(updatedAt) ||
+    !isStatus(qmd)
   )
     return undefined;
-  const { digest, updatedAt, qmd } = value;
-  if (!nullableString(digest)) return undefined;
-  if (!nullableString(updatedAt)) return undefined;
   return {
-    version: 3,
-    pattern: indexPattern(value.pattern),
-    complete: value.complete,
+    version,
+    pattern: indexPattern(pattern),
+    complete,
     digest,
     updatedAt,
     qmd,
   };
+}
+
+/** Never infer whole-wiki scope from an unreadable or legacy managed index. */
+export async function savedPattern(root: string): Promise<string> {
+  const saved = await readIndexState(root);
+  if (saved.state !== null) return saved.state.pattern;
+  if (
+    saved.diagnostics.length > 0 ||
+    (await inspectPath(indexPaths(root).dbPath)) !== null
+  )
+    throw new OperationError(
+      'index.pattern-unknown',
+      'Index pattern unavailable. Run wiki index --rebuild <pattern> (. selects the whole wiki).'
+    );
+  return allMarkdown;
 }
 
 export async function readIndexState(root: string): Promise<StateRead> {

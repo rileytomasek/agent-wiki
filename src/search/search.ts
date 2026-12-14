@@ -1,7 +1,7 @@
 import { invocationDate, reviewStatus } from '../documents/dates.ts';
 import { OperationError } from '../operations/errors.ts';
 import { indexPaths } from './index-paths.ts';
-import { openSearchStore } from './qmd.ts';
+import { openIndexedStore } from './qmd.ts';
 import { nativeOptions } from './query-options.ts';
 import type {
   SearchDocument,
@@ -33,7 +33,7 @@ async function queryIndex(
   native: SearchOptions,
   options: WikiSearchOptions
 ): Promise<readonly SearchHit[]> {
-  const store = options.store ?? (await openSearchStore(indexPaths(root)));
+  const store = options.store ?? (await openIndexedStore(indexPaths(root)));
   try {
     return options.search === undefined
       ? await store.search(query, native)

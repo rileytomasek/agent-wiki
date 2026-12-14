@@ -207,7 +207,7 @@ If discovery is incomplete, do not interpret unvisited paths as deletions. A sou
 
 Use the public SDK of the official `@tobilu/qmd` package. The
 [integration contract](references/qmd-integration.md) describes the pin, callback
-and upgrade requirements. Each wiki has a dedicated database and one inline
+and upgrade requirements. Each wiki has a dedicated database and one persistent
 collection pointing at the authored root. The caller selects a single Markdown
 pattern. Never mutate global QMD configuration or query private tables.[^qmd-sdk]
 

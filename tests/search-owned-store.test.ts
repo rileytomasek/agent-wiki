@@ -20,7 +20,7 @@ test('repeated high-level lexical searches reuse the caller store without openin
     const store = await openSearchStore(indexPaths(fixture.root));
     const closed = vi.spyOn(store, 'close');
     const adapter = await import('../src/search/qmd.ts');
-    const opening = vi.spyOn(adapter, 'openSearchStore');
+    const opening = vi.spyOn(adapter, 'openIndexedStore');
     try {
       const options = { store, search: lexicalSearch };
       const first = await searchWiki(fixture.root, 'orchid', options);

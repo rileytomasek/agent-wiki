@@ -22,7 +22,7 @@ versions against the actual dependency set.
 Verify the official QMD package against the [integration contract](references/qmd-integration.md)
 in a temporary store. Check that the installed SDK supports these operations.
 
-- Explicit database path and inline collection configuration isolate each wiki.
+- Explicit database path and database-backed collection settings isolate each wiki.
 - `createStore`, full-collection update, missing embeddings, search with native
   metadata filters, and status are exposed by the selected artifact.
 - Original path mapping survives spaces, Unicode, and punctuation.

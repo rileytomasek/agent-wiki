@@ -11,9 +11,15 @@ checks](../../contributing/releases.md#verification).
 ## Native collection processor
 
 `openSearchStore({ root, dbPath }, pattern?)` loads QMD lazily. Each wiki uses
-absolute paths, one inline `wiki` collection rooted at the authored files, and
+absolute paths, one persistent `wiki` collection rooted at the authored files, and
 one [Markdown pattern](../cli-spec.md#root-discovery). Leave global QMD
 configuration untouched. The library uses local model defaults.
+
+Open the SDK in database-only mode. On update, use `listCollections` to read
+the stored root and pattern. Use `addCollection` only to create the collection
+or change its pattern. A custom database keeps its own scope across reopens.
+The managed index also records its pattern for offline status and rebuilds.
+Opening a reader never replaces the collection settings.
 
 Every update explicitly registers a [document processor](https://github.com/tobi/qmd/blob/v2.9.0/docs/PROCESSORS.md).
 QMD scans the collection, hashes source bytes and compares its saved processor

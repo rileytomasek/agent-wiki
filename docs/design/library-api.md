@@ -162,7 +162,10 @@ performs lexical search.
 Long-running callers can reuse an open store. `indexPaths(root)` returns the
 absolute `root`, `dbPath`, `cachePath` and `statePath`. In 0.3, the low-level
 `openSearchStore({ root, dbPath }, pattern?)` accepts the authored root in
-place of `mirrorPath`. Supply the pattern explicitly when using a custom database.
+place of `mirrorPath`. Use a dedicated database per wiki root. With a custom
+database, choose a pattern on the first update or accept `**/*.md`. Subsequent
+updates reuse QMD's stored pattern unless you supply a new one. Opening a store
+alone leaves the existing collection settings intact.
 `store.update()` registers the native document processor.
 Use `indexWiki` for a complete refresh with pattern recovery, locking,
 embeddings and status. Low-level

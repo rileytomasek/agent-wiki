@@ -4,7 +4,9 @@ import { join } from 'node:path';
 import { expect, test } from 'vitest';
 
 import {
+  indexPaths,
   indexStatus,
+  openSearchStore,
   indexWiki,
   readDocument,
   validate,
@@ -132,5 +134,21 @@ test('scope changes remove out-of-scope hits and dot restores the whole collecti
     expect(all.update).toMatchObject({ indexed: 2, unchanged: 1 });
     expect(all.state.pattern).toBe('**/*.md');
     expect(await indexedHits(fixture.root, 'orchid')).toHaveLength(3);
+  });
+});
+
+test('an open store respects a later narrowing of the QMD collection', async () => {
+  await inWorkspace(async ({ root, write }) => {
+    await write('records/one.md');
+    await write('outside.md');
+    await indexWiki(root, { embed: deferEmbeddings });
+    const store = await openSearchStore(indexPaths(root));
+    try {
+      await indexWiki(root, { pattern, embed: deferEmbeddings });
+      expect(await store.update()).toMatchObject({ unchanged: 1, indexed: 0 });
+      expect((await store.status()).totalDocuments).toBe(1);
+    } finally {
+      await store.close();
+    }
   });
 });
