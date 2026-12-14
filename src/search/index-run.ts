@@ -1,148 +1,84 @@
+import type { Diagnostic } from '../documents/types.ts';
 import { operationProblem } from '../workspace/io.ts';
+import { sourceDigest } from './currency.ts';
 import { databaseExists, indexPaths } from './index-paths.ts';
-import { prepareIndex } from './index-prepare.ts';
-import { checkpoint, indexTime, type IndexProgress } from './index-progress.ts';
-import { beginState, indexVersions, writeIndexState } from './index-state.ts';
+import { writeIndexState } from './index-state.ts';
 import type { IndexOptions, IndexResult, IndexState } from './index-types.ts';
 import { openSearchStore } from './qmd.ts';
-import type { SearchStore } from './types.ts';
-
-async function updateText(
-  progress: IndexProgress,
-  store: SearchStore
-): Promise<boolean> {
-  progress.update = await store.update();
-  const qmd = await store.status();
-  const counted =
-    progress.update.skipped === 0 &&
-    qmd.pendingMetadata === 0 &&
-    qmd.totalDocuments === progress.state.coverage.projected;
-  const diagnostics = [...progress.state.diagnostics];
-  if (!counted && progress.state.coverage.complete) {
-    diagnostics.push(
-      operationProblem(
-        'index.coverage',
-        '',
-        new Error(
-          `QMD reported ${progress.update.skipped} skipped files, ${qmd.pendingMetadata} pending metadata records and ${qmd.totalDocuments} documents for ${progress.state.coverage.projected} projected sources`
-        )
-      )
-    );
-  }
-  const complete = progress.state.coverage.complete && counted;
-  progress.state = {
-    ...progress.state,
-    qmd,
-    countsAt: indexTime(progress.options),
-    textUpdatedAt: indexTime(progress.options),
-    diagnostics,
-    coverage: { ...progress.state.coverage, complete },
-  };
-  return complete;
-}
-
-async function embed(
-  progress: IndexProgress,
-  store: SearchStore
-): Promise<boolean> {
-  try {
-    progress.embedding = await (progress.options.embed?.(store) ??
-      store.embed());
-  } finally {
-    progress.state = {
-      ...progress.state,
-      qmd: await store.status(),
-      countsAt: indexTime(progress.options),
-    };
-  }
-  const qmd = progress.state.qmd;
-  if (qmd === null) throw new Error('Missing QMD status after embedding');
-  const diagnostics = [...progress.state.diagnostics];
-  if (progress.embedding.errors > 0 || qmd.needsEmbedding > 0) {
-    diagnostics.push(
-      operationProblem(
-        'index.embeddings',
-        '',
-        new Error(
-          `Embeddings remain incomplete: ${qmd.needsEmbedding} documents pending, ${progress.embedding.errors} embedding errors. Run wiki index to retry.`
-        )
-      )
-    );
-  }
-  const complete =
-    progress.state.coverage.complete &&
-    qmd.needsEmbedding === 0 &&
-    qmd.pendingMetadata === 0 &&
-    progress.embedding.errors === 0;
-  progress.state = { ...progress.state, diagnostics };
-  return complete;
-}
-
-async function execute(progress: IndexProgress): Promise<void> {
-  const sources = await prepareIndex(progress);
-  await checkpoint(progress, 'update');
-  await databaseExists(progress.root);
-  const store = await openSearchStore(indexPaths(progress.root));
-  let complete = false;
-  try {
-    if (await updateText(progress, store)) {
-      progress.state = {
-        ...progress.state,
-        baseline: {
-          at: indexTime(progress.options),
-          selections: progress.state.selections,
-          versions: indexVersions,
-          sources,
-        },
-      };
-    }
-    await checkpoint(progress, 'embed');
-    complete = await embed(progress, store);
-  } finally {
-    await store.close();
-  }
-  progress.state = {
-    ...progress.state,
-    lastCompletedAt: complete
-      ? indexTime(progress.options)
-      : progress.state.lastCompletedAt,
-  };
-  await checkpoint(progress, complete ? 'complete' : 'failed');
-}
+import { rebuildSearch } from './rebuild.ts';
 
 export async function runIndex(
   root: string,
   options: IndexOptions,
-  previous: IndexState | null
+  pattern: string
 ): Promise<IndexResult> {
-  const progress: IndexProgress = {
-    root,
-    options,
-    state: beginState(previous, indexTime(options), options.selections ?? []),
-    update: null,
-    embedding: null,
+  const diagnostics: Diagnostic[] = [];
+  const digest = await sourceDigest(root, pattern, diagnostics);
+  let state: IndexState = {
+    version: 3,
+    pattern,
+    complete: false,
+    digest: null,
+    updatedAt: null,
+    qmd: null,
   };
-  await writeIndexState(root, progress.state);
+  let update: IndexResult['update'] = null;
+  let embedding: IndexResult['embedding'] = null;
+  await prepareDatabase(root, options.rebuild);
+  // An interrupted writer must never leave a success marker for a partial update.
+  await writeIndexState(root, state);
   try {
-    await execute(progress);
+    const store = await openSearchStore(indexPaths(root), pattern);
+    try {
+      update = await store.update(diagnostics);
+      if (update.skipped > 0)
+        throw new Error(
+          `QMD skipped ${update.skipped} sources. Check file access and the 10 MiB input limit.`
+        );
+      if ((await sourceDigest(root, pattern)) !== digest)
+        throw new Error('Sources changed during indexing. Retry wiki index.');
+      state = { ...state, digest };
+      embedding = await (options.embed?.(store) ?? store.embed());
+      if (embedding.errors > 0)
+        throw new Error(`QMD reported ${embedding.errors} embedding errors`);
+    } finally {
+      try {
+        const qmd = await store.status();
+        state = {
+          ...state,
+          qmd,
+          updatedAt: timestamp(options),
+        };
+      } finally {
+        await store.close();
+      }
+    }
+    requireComplete(state.qmd);
+    state = { ...state, complete: true };
   } catch (error) {
-    const problem = operationProblem(
-      `index.${progress.state.run.stage}`,
-      '',
-      error
-    );
-    progress.state = {
-      ...progress.state,
-      diagnostics: [...progress.state.diagnostics, problem],
-    };
-    await checkpoint(progress, 'failed');
+    diagnostics.push(operationProblem('index.update', '', error));
   }
+  await writeIndexState(root, state);
   return {
     root,
-    complete: progress.state.run.stage === 'complete',
-    update: progress.update,
-    embedding: progress.embedding,
-    state: progress.state,
-    diagnostics: progress.state.diagnostics,
+    complete: state.complete,
+    state,
+    update,
+    embedding,
+    diagnostics,
   };
+}
+
+function timestamp(options: IndexOptions) {
+  return (options.clock?.() ?? new Date()).toISOString();
+}
+async function prepareDatabase(root: string, rebuild?: boolean) {
+  if (rebuild === true) await rebuildSearch(root);
+  else await databaseExists(root);
+}
+function requireComplete(qmd: IndexState['qmd']) {
+  if (qmd?.needsEmbedding !== 0 || qmd.pendingMetadata !== 0)
+    throw new Error(
+      'Embeddings or metadata remain incomplete. Retry wiki index.'
+    );
 }

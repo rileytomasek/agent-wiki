@@ -11,22 +11,22 @@ export type MetadataFilter =
     }
   | { readonly operator: 'not'; readonly operand: MetadataFilter }
   | {
-      readonly key: string;
+      readonly field: string;
       readonly operator: 'eq' | 'ne';
       readonly value: Scalar;
     }
   | {
-      readonly key: string;
+      readonly field: string;
       readonly operator: 'lt' | 'lte' | 'gt' | 'gte';
       readonly value: string | number;
     }
   | {
-      readonly key: string;
+      readonly field: string;
       readonly operator: 'in' | 'nin' | 'all';
       readonly value: ScalarArray;
     }
   | {
-      readonly key: string;
+      readonly field: string;
       readonly operator: 'exists';
       readonly value: boolean;
     };

@@ -37,15 +37,15 @@ const descriptions: Readonly<Record<string, readonly string[]>> = {
     '  --limit <number>    Positive document limit (default: unlimited)',
   ],
   index: [
-    'index [files | directories | globs ...] [--rebuild]',
+    'index [pattern] [--rebuild]',
     'Explicitly update the search index and generate missing embeddings.',
     '  --rebuild  Recreate search-derived state from readable source files',
-    'Omit selections to reuse the saved scope; use . to select the whole root.',
-    'Quote globs. Recover missing scope state with index --rebuild <selections...>.',
+    'Omit the pattern to reuse the saved scope. Use . for all Markdown.',
+    'Quote the Markdown glob. Recover missing state with index --rebuild <pattern>.',
   ],
   status: [
     'status',
-    'Inspect index availability, source currency, and recorded coverage without models.',
+    'Inspect index availability, source currency, and recorded counts without models.',
   ],
   related: [
     'related <path[#heading] | alias | attachment | URL> [--limit <number>]',

@@ -1,26 +1,73 @@
 import { readFile } from 'node:fs/promises';
 
-import { PARSER_VERSION } from '../documents/parse.ts';
 import type { Diagnostic } from '../documents/types.ts';
 import { atomicWrite, cacheDirectory } from '../workspace/derived.ts';
-import { DISCOVERY_VERSION } from '../workspace/discovery.ts';
 import { inspectPath, operationProblem } from '../workspace/io.ts';
+import { indexPattern } from './currency.ts';
 import { indexPaths } from './index-paths.ts';
-import type { IndexState, IndexVersions } from './index-types.ts';
-import { PROJECTION_VERSION, QMD_BUILD } from './projection.ts';
-import { parseIndexState } from './state-guards.ts';
-
+import type { IndexState } from './index-types.ts';
 export interface StateRead {
   readonly state: IndexState | null;
   readonly diagnostics: readonly Diagnostic[];
 }
 
-export const indexVersions: IndexVersions = {
-  discovery: DISCOVERY_VERSION,
-  parser: PARSER_VERSION,
-  projection: PROJECTION_VERSION,
-  qmd: QMD_BUILD,
-};
+function isStatus(value: unknown): value is IndexState['qmd'] {
+  if (value === null) return true;
+  if (typeof value !== 'object') return false;
+  return (
+    'totalDocuments' in value &&
+    typeof value.totalDocuments === 'number' &&
+    'needsEmbedding' in value &&
+    typeof value.needsEmbedding === 'number' &&
+    'pendingMetadata' in value &&
+    typeof value.pendingMetadata === 'number' &&
+    'hasVectorIndex' in value &&
+    typeof value.hasVectorIndex === 'boolean'
+  );
+}
+
+function nullableString(value: unknown): value is string | null {
+  return value === null || typeof value === 'string';
+}
+
+function header(
+  value: unknown
+): value is Pick<IndexState, 'version' | 'pattern' | 'complete'> {
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    !('version' in value) ||
+    value.version !== 3
+  )
+    return false;
+  return (
+    'pattern' in value &&
+    typeof value.pattern === 'string' &&
+    'complete' in value &&
+    typeof value.complete === 'boolean'
+  );
+}
+function parseIndexState(value: unknown): IndexState | undefined {
+  if (!header(value)) return undefined;
+  if (
+    !('digest' in value) ||
+    !('updatedAt' in value) ||
+    !('qmd' in value) ||
+    !isStatus(value.qmd)
+  )
+    return undefined;
+  const { digest, updatedAt, qmd } = value;
+  if (!nullableString(digest)) return undefined;
+  if (!nullableString(updatedAt)) return undefined;
+  return {
+    version: 3,
+    pattern: indexPattern(value.pattern),
+    complete: value.complete,
+    digest,
+    updatedAt,
+    qmd,
+  };
+}
 
 export async function readIndexState(root: string): Promise<StateRead> {
   const path = indexPaths(root).statePath;
@@ -49,35 +96,4 @@ export async function writeIndexState(
 ): Promise<void> {
   await cacheDirectory(root, true);
   await atomicWrite(indexPaths(root).statePath, `${JSON.stringify(state)}\n`);
-}
-
-export function beginState(
-  previous: IndexState | null,
-  at: string,
-  selections: readonly string[]
-): IndexState {
-  if (previous !== null)
-    return {
-      ...previous,
-      selections,
-      run: { startedAt: at, stage: 'refresh' },
-      diagnostics: [],
-    };
-  return {
-    version: 2,
-    selections,
-    baseline: null,
-    textUpdatedAt: null,
-    lastCompletedAt: null,
-    run: { startedAt: at, stage: 'refresh' },
-    coverage: {
-      discovered: 0,
-      readable: 0,
-      projected: 0,
-      complete: false,
-    },
-    qmd: null,
-    countsAt: null,
-    diagnostics: [],
-  };
 }

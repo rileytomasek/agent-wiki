@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 
 import { inspectPath } from './io.ts';
 
-export async function ensureDirectory(path: string): Promise<void> {
+async function ensureDirectory(path: string): Promise<void> {
   const existing = await inspectPath(path);
   if (existing === null) {
     await mkdir(path).catch(async (error: unknown) => {

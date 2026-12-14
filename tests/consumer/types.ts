@@ -32,7 +32,7 @@ export function searchTypes(result: WikiSearchResult): string | undefined {
 
 export function indexTypes(result: IndexResult): number | undefined {
   // @ts-expect-error -- Index operational results are immutable to consumers.
-  result.state.coverage.complete = false;
+  result.state.complete = false;
   return result.state.qmd?.needsEmbedding;
 }
 
@@ -65,14 +65,14 @@ export function publicTypes(
   const filter: MetadataFilter = {
     operator: 'and',
     operands: [
-      { key: 'type', operator: 'eq', value: 'doc/guide' },
-      { key: 'about', operator: 'all', value: ['projects/wiki.md'] },
+      { field: 'type', operator: 'eq', value: 'doc/guide' },
+      { field: 'about', operator: 'all', value: ['projects/wiki.md'] },
     ],
   };
   // @ts-expect-error -- Public search hits are immutable to their consumers.
   hit.path = 'replacement.md';
   const invalid: MetadataFilter = {
-    key: 'type',
+    field: 'type',
     // @ts-expect-error -- Metadata predicates require a supported operator.
     operator: 'contains',
     value: 'doc',

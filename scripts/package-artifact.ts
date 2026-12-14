@@ -7,7 +7,6 @@ import { run } from './process.ts';
 
 export async function packWiki(directory: string) {
   await mkdir(directory, { recursive: true });
-  const snapshot = process.env['QMD_SNAPSHOT'];
   const cwd = join(directory, 'staging');
   await rm(cwd, { recursive: true, force: true });
   await mkdir(cwd);
@@ -22,12 +21,6 @@ export async function packWiki(directory: string) {
       ...manifest,
       scripts: undefined,
       devDependencies: undefined,
-      dependencies: {
-        ...manifest.dependencies,
-        ...(snapshot === undefined
-          ? {}
-          : { '@tobilu/qmd': `file:${resolve(snapshot)}` }),
-      },
     })
   );
   run('npm', ['pack', '--ignore-scripts', '--pack-destination', directory], {

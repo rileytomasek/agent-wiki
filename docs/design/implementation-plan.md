@@ -19,10 +19,8 @@ and tests run on Node. Add strict checks, staged fixes, pre-push checks, and CI
 through shared scripts. Verify the minimum supported and development Node
 versions against the actual dependency set.
 
-Before committing to the QMD adapter, prove its public contract in a temporary
-store. The examined source revision is
-`04e4dbd8245c527a88f1a8f0bda547aef9ca81fb`; package version text alone did not
-establish that the installed artifact included metadata support. Verify:
+Verify the official QMD package against the [integration contract](references/qmd-integration.md)
+in a temporary store. Check that the installed SDK supports these operations.
 
 - Explicit database path and inline collection configuration isolate each wiki.
 - `createStore`, full-collection update, missing embeddings, search with native
@@ -94,26 +92,21 @@ heading. External recognition does not require network access.
 
 ## Integrate indexing and status
 
-Project current documents into deterministic generated Markdown under the wiki's
-cache directory. Preserve body bytes and footnotes, replace frontmatter with valid
-`qmd.metadata`, and retain source-path/title/body-line mapping. Do not extend the
-authored schema with generated fields.
+Bind QMD to the authored root and one Markdown pattern. Register an explicit
+SDK processor that parses input bytes and projects the original body and
+footnotes with normalized `qmd.metadata`. Preserve the original path and title.
+Keep generated fields out of the authored schema.
 
-Build the explicit `index` coordinator: acquire the workspace write lock, refresh,
-project changed copies, remove confirmed deletions, update the complete QMD
-collection, generate missing embeddings, and record coverage and failures.
-Interrupted runs can be retried. Never pass a changed-files-only glob to a
-collection update that uses discovery to infer removals.
+Serialize indexing and moves with the workspace lock. Use QMD's public
+`update` and `embed` operations for the full configured collection. QMD owns
+source hashes, processor reuse, removals and vector management. Test retries
+after failures, including a text update with pending embeddings.
 
-Keep a successful text-update baseline separate from embedding completion and the
-last fully completed run. Source/projection problems must not be hidden by QMD
-aggregate counts. A temporary read failure preserves the last indexed copy but
-leaves the index incomplete.
-
-`status` inspects availability, currency, coverage, pending embeddings, and
-problems without creating a missing index or loading inference models.
-`index --rebuild` rebuilds search-derived data without rewriting authored files.
-Keep optional future external observations outside disposable search state.
+Keep enough state to reuse the selected pattern safely and report the last
+update. Use a digest of file statistics to flag likely changes in `status`.
+Explicit indexing checks source bytes. A rebuild replaces derived search data
+without modifying authored content. Test [upgrade and recovery](../user/commands.md#check-progress-and-recover)
+with an explicit scope.
 
 ## Add snapshot search
 
@@ -178,7 +171,7 @@ latency targets.
 
 ## Scope boundaries and implementation discretion
 
-The first release includes the eight specified commands, offline external targets,
+Agent Wiki includes the eight specified commands, offline external targets,
 and development quality hooks. Indexing-hook installation, background watchers,
 external enrichment and provider configuration are deferred. Public npm distribution is specified in the [release guide](../contributing/releases.md).
 Do not add plugin loading or schedulers merely to reserve future extension points.

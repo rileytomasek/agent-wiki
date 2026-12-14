@@ -1,4 +1,4 @@
-import { readFile, stat, utimes, writeFile } from 'node:fs/promises';
+import { readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { expect, test, vi } from 'vitest';
@@ -6,12 +6,7 @@ import { expect, test, vi } from 'vitest';
 import { indexPaths } from '../src/search/index-paths.ts';
 import { indexWiki } from '../src/search/index.ts';
 import { indexStatus } from '../src/search/status.ts';
-import {
-  deferEmbeddings,
-  requireBaseline,
-  rewriteState,
-} from './fixtures/index.ts';
-import { failSource } from './fixtures/workspace-io.ts';
+import { deferEmbeddings } from './fixtures/index.ts';
 import { inWorkspace } from './fixtures/workspace.ts';
 
 test('status on an unmarked wiki creates no marker, cache, database or models', async () => {
@@ -30,20 +25,16 @@ test('status on an unmarked wiki creates no marker, cache, database or models', 
   });
 });
 
-test('status hashes current files without parsing and detects same-size preserved-mtime edits', async () => {
+test('status detects source stat changes without parsing', async () => {
   await inWorkspace(async (fixture) => {
     await fixture.write('notes.md', '# First\n');
     await indexWiki(fixture.root, { embed: deferEmbeddings });
-    const path = join(fixture.root, 'notes.md');
-    const before = await stat(path);
-    await fixture.write('notes.md', '# Other\n');
-    await utimes(path, before.atime, before.mtime);
+    await fixture.write('notes.md', '# Changed title\n');
     const parser = await import('../src/documents/parse.ts');
     const parse = vi.spyOn(parser, 'parseDocument');
     try {
       const result = await indexStatus(fixture.root);
       expect(result.currency).toBe('stale');
-      expect(result.changes.changed).toEqual(['notes.md']);
       expect(parse).not.toHaveBeenCalled();
     } finally {
       parse.mockRestore();
@@ -54,13 +45,10 @@ test('status hashes current files without parsing and detects same-size preserve
 test('corrupt and incompatible state cannot establish current source coverage', async () => {
   await inWorkspace(async (fixture) => {
     await indexWiki(fixture.root);
-    await rewriteState(fixture.root, (state) => ({
-      ...state,
-      baseline: {
-        ...requireBaseline(state),
-        versions: { ...requireBaseline(state).versions, projection: 'old' },
-      },
-    }));
+    await writeFile(
+      indexPaths(fixture.root).statePath,
+      JSON.stringify({ version: 2, selections: ['records/**/*.md'] })
+    );
     expect(await indexStatus(fixture.root)).toMatchObject({
       status: 'unknown',
       currency: 'unknown',
@@ -87,28 +75,8 @@ test('an obviously corrupt database is reported without recreating or opening QM
       indexComplete: false,
       complete: false,
     });
-    expect(result.diagnostics).toMatchObject([{ code: 'index.database' }]);
+    expect(result.diagnostics).toMatchObject([{ code: 'index.status' }]);
     expect(await readFile(database, 'utf8')).toBe('corrupt derived bytes');
     expect((await stat(database)).mtimeMs).toBe(before.mtimeMs);
-  });
-});
-
-test('incomplete source inspection reports unknown currency instead of false removals', async () => {
-  await inWorkspace(async (fixture) => {
-    await fixture.write('notes.md');
-    await indexWiki(fixture.root, { embed: deferEmbeddings });
-    const status = await indexStatus(fixture.root, {
-      io: failSource('/notes.md'),
-    });
-    expect(status).toMatchObject({
-      status: 'unknown',
-      currency: 'unknown',
-      complete: false,
-      changes: { removed: [] },
-    });
-    expect(status.diagnostics[0]).toMatchObject({
-      code: 'index.source',
-      path: 'notes.md',
-    });
   });
 });

@@ -3,6 +3,7 @@ import { expect, test, vi } from 'vitest';
 import { indexPaths } from '../src/search/index-paths.ts';
 import { indexWiki } from '../src/search/index.ts';
 import { openSearchStore } from '../src/search/qmd.ts';
+import { indexStatus } from '../src/search/status.ts';
 import { deferEmbeddings, indexedHits } from './fixtures/index.ts';
 import { inWorkspace } from './fixtures/workspace.ts';
 
@@ -15,11 +16,11 @@ test('failed embeddings preserve updated searchable text, pending work and retri
     expect(result).toMatchObject({
       complete: false,
       update: { indexed: 1 },
-      state: { qmd: { needsEmbedding: 1 }, lastCompletedAt: null },
+      state: { qmd: { needsEmbedding: 1 }, complete: false },
     });
-    expect(result.state.baseline?.sources).toHaveLength(1);
+    expect((await indexStatus(fixture.root)).currency).toBe('current');
     expect(result.diagnostics).toMatchObject([
-      { code: 'index.embed', message: 'Embedding model failed' },
+      { code: 'index.update', message: 'Embedding model failed' },
     ]);
     expect((await indexedHits(fixture.root, 'orchid'))[0]?.path).toBe(
       'notes.md'
@@ -32,10 +33,10 @@ test('failed embeddings preserve updated searchable text, pending work and retri
   });
 });
 
-test('QMD update failure retains the previous complete source baseline and can retry', async () => {
+test('QMD update failure keeps previous text and cannot claim current status before retry', async () => {
   await inWorkspace(async (fixture) => {
     await fixture.write('notes.md', '# Notes\n\nOrchid original.\n');
-    const first = await indexWiki(fixture.root, { embed: deferEmbeddings });
+    await indexWiki(fixture.root, { embed: deferEmbeddings });
     await fixture.write('notes.md', '# Notes\n\nAmber replacement.\n');
     const realStore = await openSearchStore(indexPaths(fixture.root));
     const adapter = await import('../src/search/qmd.ts');
@@ -46,8 +47,7 @@ test('QMD update failure retains the previous complete source baseline and can r
     try {
       const failed = await indexWiki(fixture.root, { embed: deferEmbeddings });
       expect(failed.complete).toBe(false);
-      expect(failed.state.baseline).toEqual(first.state.baseline);
-      expect(failed.state.textUpdatedAt).toBe(first.state.textUpdatedAt);
+      expect((await indexStatus(fixture.root)).currency).not.toBe('current');
       expect(failed.diagnostics).toMatchObject([{ code: 'index.update' }]);
     } finally {
       opening.mockRestore();

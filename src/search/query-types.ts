@@ -48,7 +48,7 @@ export interface SearchIndexNotice {
   readonly recoveryCommand:
     | 'wiki index'
     | 'wiki index --rebuild'
-    | 'wiki index --rebuild <selections...>';
+    | 'wiki index --rebuild <pattern>';
   readonly diagnostics: readonly Diagnostic[];
 }
 

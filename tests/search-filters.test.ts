@@ -36,11 +36,11 @@ test('native exact equality, array membership and review deadline conditions com
       filter: {
         operator: 'and',
         operands: [
-          { key: 'type', operator: 'eq', value: 'doc/guide' },
-          { key: 'category', operator: 'eq', value: 'doc' },
-          { key: 'name', operator: 'eq', value: 'guide' },
-          { key: 'about', operator: 'eq', value: subject },
-          { key: 'stale_after', operator: 'lte', value: searchDate },
+          { field: 'type', operator: 'eq', value: 'doc/guide' },
+          { field: 'category', operator: 'eq', value: 'doc' },
+          { field: 'name', operator: 'eq', value: 'guide' },
+          { field: 'about', operator: 'eq', value: subject },
+          { field: 'stale_after', operator: 'lte', value: searchDate },
         ],
       },
     });

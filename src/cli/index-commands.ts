@@ -19,9 +19,11 @@ export async function executeIndexCommand(
   });
   if (args.command === 'status')
     return renderStatus(await indexStatus(root), args.json);
+  if (args.operands.length > 1)
+    throw new Error('Expected one Markdown pattern');
   const result = await indexWiki(root, {
     rebuild: args.rebuild,
-    ...(args.operands.length === 0 ? {} : { selections: args.operands }),
+    ...(args.operands[0] === undefined ? {} : { pattern: args.operands[0] }),
     ...(context.clock === undefined ? {} : { clock: context.clock }),
   });
   return renderIndex(result, args.json);

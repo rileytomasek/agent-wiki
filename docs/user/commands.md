@@ -65,35 +65,57 @@ wiki index --root examples/wiki --rebuild
 wiki index 'records/**/*.md' --root /path/to/repository
 ```
 
-`index` creates a dedicated search index and generates missing embeddings using
-QMD's local models. The first embedding run may download those models. Indexing
-is explicit; ordinary reads and status never start it. Authored files remain
-unchanged. Repeating the command reuses unchanged generated files and text.
+`index` creates a dedicated database and generates missing embeddings using
+QMD's local models. The first run may download models. A processor converts
+each matching file in memory. QMD checks file contents, reuses unchanged
+results and removes deleted documents. Indexing leaves authored files alone.
 
-Optional selections are root-relative files, recursive directories, or quoted
-globs. They limit indexing while the full root remains available for current
-reads and reference validation. Later `index` calls reuse the saved scope;
-`wiki index .` explicitly selects every discovered Markdown document. Empty
-matches are valid, including after the last selected record has been removed.
+### Choose what to index
 
-`status` reports whether the index exists, whether source files changed, the
-last text update, and recorded embedding work. Counts include their observation
-time; status does not reopen QMD or load inference models. Content currency and
-embedding completion are separate: searchable text can be current while
-embeddings are still pending. A due review deadline is a third, independent
-condition.
+Use a single quoted pattern relative to the wiki root. Examples include
+`'records/**/*.md'`, `'guides/*.md'` and `'README.md'`. Use forward slashes,
+simple wildcards (`*`, `**`, `?`) and a `.md` ending. See the
+[pattern rules](../design/cli-spec.md#root-discovery) for unsupported characters.
+Replace a directory argument such as `records` with `'records/**/*.md'`. If nothing matches, the updated index will be empty.
 
-Unreadable files retain their previous indexed copies. Indexing reports partial
-coverage and exits nonzero; restore readable sources and run `wiki index` again.
-Failed embedding work also leaves useful text and can be retried with the same
-command. `--rebuild` recreates only search-derived files, requires complete
-readable source coverage, and preserves separate external observations.
+The default for a new index is `'**/*.md'`. Further `wiki index` calls reuse the
+saved pattern. To return to all visible Markdown, run `wiki index .`.
+Reads, reference checks and validation still use the full wiki root.
 
-If saved selection state is missing or corrupt beside an existing index, recovery
-requires an explicit choice: use `wiki index --rebuild records` for the records
-directory, or `wiki index --rebuild .` for the entire root. The CLI does not guess
-the old scope and silently add unrelated documents. Status reports the saved
-selections, or `unknown` when they cannot be recovered.
+Search indexes regular files only. QMD skips symlinks, hidden paths,
+`node_modules`, `vendor`, `dist` and `build`. Use a regular file in a visible
+directory if you want a document to appear in search. A symlink in the
+fixed directory prefix of a pattern causes an error. The index command warns about
+matching symlink entries and skips them. A file over 10 MiB
+exceeds the processor input limit.
+
+### Check progress and recover
+
+`wiki status` shows the saved pattern, index availability, estimated currency,
+update time and pending embeddings. Currency uses paths, sizes, modification
+times and change times. An edit
+that preserves the checked statistics can escape detection. Run `wiki index`
+after editing even if status still says current. An index with current text
+may have pending embeddings. A document's review deadline is independent
+of both.
+
+A processor failure or failed embedding leaves indexing incomplete. Fix the
+problem and repeat `wiki index`. A failed processor can leave the previous
+version of that document searchable. Removing a file or replacing it with
+a symlink can remove its search result on the next refresh.
+
+Stop any process holding the database open before `--rebuild`. A rebuild
+replaces the search database and regenerates embeddings. For a pre-0.3 index,
+or if the database has missing or unreadable scope information, specify the
+pattern again. Choose the command that matches your intended scope.
+
+```sh
+wiki index --rebuild 'records/**/*.md'  # Only records
+wiki index --rebuild .                  # All visible Markdown
+```
+
+After verifying a 0.2 upgrade, you can discard the old generated directory
+`.agent-wiki/cache/search-documents/` if present. Version 0.3 no longer uses it.
 
 Writers share an exclusive lock. After an interrupted process, inspect the PID
 and host in `.agent-wiki/cache/write.lock`. Confirm that the owner has stopped
@@ -118,8 +140,8 @@ Search has no path-glob filter, and JSON reports unknown totals as `null`.
 Results retain the original indexed paths, titles, metadata, and review dates.
 Native snippets may include generated metadata; their header positions refer to
 indexed content. Use `show` for current text, section context, and referenced
-footnotes. After editing or moving files, snapshot hits remain usable and one
-index-level notice directs you to `wiki index`. Search never refreshes documents
+footnotes. When status detects a stale or incomplete index, search displays one
+notice directing you to `wiki index`. Search never refreshes documents
 or the index implicitly. Query embedding and reranking can load QMD's local models.
 
 ## Inspect references

@@ -44,7 +44,6 @@ test('example source edits appear in reads immediately and enter the index only 
     expect(stale.indexNotice?.message).toContain('source currency is stale');
     expect(await indexStatus(fixture.root)).toMatchObject({
       currency: 'stale',
-      changes: { changed: [path] },
     });
     const repeated = await indexWiki(fixture.root, { embed: deferEmbeddings });
     expect(repeated.update).toMatchObject({ updated: 1, unchanged: 6 });

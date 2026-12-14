@@ -30,7 +30,7 @@ test('native empty index emits one JSON result and status works with QMD imports
     expect(indexed.status).toBe(0);
     expect(readJson(indexed.stdout)).toMatchObject({
       complete: true,
-      state: { coverage: { complete: true } },
+      state: { complete: true },
     });
     const status = readCommand(fixture.root, ['--json', 'status']);
     expect(status.status).toBe(0);
@@ -55,16 +55,16 @@ test('incomplete indexing renders a valid result with a nonzero exit code', asyn
     });
     const text = renderIndex(result, false);
     expect(text.stdout).toContain('Text update: 1 added');
-    expect(text.stderr).toContain('Run wiki index to retry');
+    expect(text.stderr).toContain('Retry wiki index');
   });
 });
 
-test('CLI indexing reuses saved selections after their final matching source is removed', async () => {
+test('CLI indexing reuses saved pattern after its final matching source is removed', async () => {
   await inWorkspace(async (fixture) => {
     await fixture.write('records/one.md');
     await fixture.write('outside.md');
     await indexWiki(fixture.root, {
-      selections: ['records'],
+      pattern: 'records/**/*.md',
       embed: deferEmbeddings,
     });
     await rm(join(fixture.root, 'records/one.md'));
@@ -72,10 +72,10 @@ test('CLI indexing reuses saved selections after their final matching source is 
     expect(result.exitCode).toBe(0);
     expect(readJson(result.stdout)).toMatchObject({
       complete: true,
-      state: { selections: ['records'], qmd: { totalDocuments: 0 } },
+      state: { pattern: 'records/**/*.md', qmd: { totalDocuments: 0 } },
     });
     expect(readCommand(fixture.root, ['status']).stdout).toContain(
-      'Index selections: records'
+      'records/**/*.md'
     );
   });
 });
@@ -84,6 +84,7 @@ test.each([
   ['status', '--rebuild'],
   ['list', '--rebuild'],
   ['index', '--type', 'doc/guide'],
+  ['index', 'records/**/*.md', 'notes/**/*.md'],
   ['status', 'extra'],
 ])('index flags reject unsupported invocation %j', async (...args) => {
   const result = await runCli([...args, '--json']);

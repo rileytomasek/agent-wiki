@@ -55,28 +55,20 @@ test('edits, deletions and moves leave indexed paths, titles, snippets and revie
   });
 });
 
-test('missing or incompatible bookkeeping yields one unknown-state notice while the database remains searchable', async () => {
+test('search refuses missing or incompatible state before opening the database', async () => {
   await inWorkspace(async (fixture) => {
     await prepareSearch(fixture);
+    const { statePath, dbPath } = indexPaths(fixture.root);
+    const database = await readFile(dbPath);
     await fixture.write('.agent-wiki/cache/index-state.json', '{invalid');
-    const result = await searchWiki(fixture.root, 'orchid', {
-      search: lexicalSearch,
-    });
-    expect(result.documents).toHaveLength(7);
-    expect(result.indexNotice).toMatchObject({
-      status: 'unknown',
-      currency: 'unknown',
-      recoveryCommand: 'wiki index --rebuild <selections...>',
-    });
-    expect(result.indexNotice?.diagnostics).toHaveLength(1);
-    expect(result.complete).toBe(false);
-    await rm(indexPaths(fixture.root).statePath);
-    const missing = await searchWiki(fixture.root, 'orchid', {
-      search: lexicalSearch,
-    });
-    expect(missing.documents).toHaveLength(7);
-    expect(missing.indexNotice?.status).toBe('unknown');
-    expect(missing.complete).toBe(true);
+    await expect(
+      searchWiki(fixture.root, 'orchid', { search: lexicalSearch })
+    ).rejects.toMatchObject({ code: 'search.index-unavailable' });
+    await rm(statePath);
+    await expect(
+      searchWiki(fixture.root, 'orchid', { search: lexicalSearch })
+    ).rejects.toMatchObject({ code: 'search.index-unavailable' });
+    expect(await readFile(dbPath)).toEqual(database);
   });
 });
 

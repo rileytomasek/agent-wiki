@@ -2,28 +2,27 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import type { Metadata } from '../../src/index.ts';
+import type { WikiFrontmatter } from '../../src/index.ts';
 
 export async function createFixture() {
   const directory = await mkdtemp(join(tmpdir(), 'agent-wiki-'));
-  const mirrorPath = join(directory, 'mirror');
-  await mkdir(mirrorPath);
+  const root = join(directory, 'sources');
+  await mkdir(root);
   return {
     directory,
-    paths: { dbPath: join(directory, 'index.sqlite'), mirrorPath },
+    paths: { dbPath: join(directory, 'index.sqlite'), root },
     async write(
       path: string,
-      metadata: Metadata = {},
+      metadata: WikiFrontmatter = {},
       body = 'Orchid knowledge'
     ) {
-      const target = join(mirrorPath, path);
+      const target = join(root, path);
       await mkdir(dirname(target), { recursive: true });
-      const fields = { source_path: path, ...metadata };
-      const content = `---\nqmd:\n  metadata: ${JSON.stringify(fields)}\n---\n# ${path}\n\n${body}\n`;
+      const content = `---\n${JSON.stringify(metadata)}\n---\n# ${path}\n\n${body}\n`;
       await writeFile(target, content);
     },
     async remove(path: string) {
-      await rm(join(mirrorPath, path));
+      await rm(join(root, path));
     },
     async dispose() {
       await rm(directory, { recursive: true, force: true });

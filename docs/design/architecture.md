@@ -29,10 +29,11 @@ flowchart TD
     Parse --> Graph["Resolve targets and references"]
     Graph --> Reads["show · list · related · validate"]
     Graph --> Move["move: plan and apply edits"]
-    Parse --> Projection["index: generated search documents"]
-    Projection --> QMD["QMD update and embeddings"]
+    Files --> Scan["QMD collection scan"]
+    Scan --> Processor["Agent Wiki processor: parse and project"]
+    Processor --> QMD["QMD database and embeddings"]
     QMD --> Search["search"]
-    State["Index state and source fingerprints"] --> Status["status and search-index notice"]
+    State["Last update and file statistics"] --> Status["status and search-index notice"]
 ```
 
 The arrows show available dependencies, not mandatory work for every command. For example, displaying a document by path does not require constructing the whole graph.
@@ -45,7 +46,7 @@ The arrows show available dependencies, not mandatory work for every command. Fo
 | Resolver and graph | Index targets and aliases, resolve authored references, and expose incoming/outgoing relationships.             |
 | Operations         | Implement `show`, `list`, `related`, `validate`, and `move` using the necessary model stages.                   |
 | Search adapter     | Project documents, manage a dedicated QMD store, translate filters, and normalize search results.               |
-| Index coordinator  | Run refresh stages, record coverage and failures, manage embedding work, and report status.                     |
+| Index coordinator  | Request updates and embeddings, record results and report status.                                               |
 
 Proposed source organization:
 
@@ -72,7 +73,12 @@ Follow the functional spec exactly: explicit `--root` wins; otherwise find the n
 
 Use a single root-relative, slash-separated path representation internally. Preserve filename case. Command paths and globs are root-relative; paths authored in Markdown or frontmatter are relative to the containing document. Aliases are lookup conveniences, never document identities or implicit link destinations.
 
-Proposed discovery default: recursively include visible `.md` files, excluding `.agent-wiki/`, `.git/`, `node_modules/`, `.cache/`, `vendor/`, `dist/`, and `build/`. This keeps a mirror with matching relative paths compatible with the examined QMD discovery rules. Do not follow directory symlinks or ingest files whose real path escapes the root. Referenced non-Markdown files are attachment targets, not documents requiring a title or frontmatter. Keep discovery policy in one place and version it so a policy change invalidates index coverage.[^qmd-indexing]
+Current-file operations include visible `.md` files, excluding hidden paths and
+`node_modules/`, `vendor/`, `dist/` and `build/`. They can read in-root file
+symlinks but never follow directory symlinks or ingest outside-root files.
+Non-Markdown files can be attachment targets. For search, QMD enumerates
+regular files matching the [collection pattern](cli-spec.md#root-discovery)
+and skips all symlinks.[^qmd-indexing]
 
 ### Derived state
 
@@ -80,9 +86,8 @@ Proposed discovery default: recursively include visible `.md` files, excluding `
 .agent-wiki/
   cache/
     documents.json         # Versioned normalized parses, keyed by source path
-    search-documents/      # Generated Markdown mirror consumed by QMD
     qmd.sqlite             # Dedicated wiki search database
-    index-state.json       # Indexed source fingerprints, versions, run status
+    index-state.json       # Pattern, status digest, update time and QMD counts
     write.lock             # Coordination for index/move operations
   external/                # Reserved for optional future enrichment observations
 ```
@@ -200,22 +205,19 @@ If discovery is incomplete, do not interpret unvisited paths as deletions. A sou
 
 ### Dependency and adapter
 
-Use a tested QMD build exposing `createStore`, collection update, embedding generation, search, metadata filters, and status. The source examined for this design contains these APIs; package version text alone is insufficient to establish that an installed build contains metadata support. Pin and test the actual dependency artifact during implementation.[^qmd-sdk]
+Use the public SDK of the official `@tobilu/qmd` package. The
+[integration contract](references/qmd-integration.md) describes the pin, callback
+and upgrade requirements. Each wiki has a dedicated database and one inline
+collection pointing at the authored root. The caller selects a single Markdown
+pattern. Never mutate global QMD configuration or query private tables.[^qmd-sdk]
 
-Create one dedicated store per wiki using an explicit database path and inline collection configuration. Point its collection at `cache/search-documents/`. Avoid modifying the user's global QMD collections or using process environment changes to switch between wikis.
+### Processor output
 
-Keep SDK calls behind a small adapter. This localizes version changes or a later CLI-based integration without defining a general search-plugin framework. Do not use QMD's internal store or SQL tables for ingestion. The examined public `update()` consumes collection files and does not expose a per-document transformation callback.[^qmd-sdk]
-
-### Generated search documents
-
-Use a deterministic pure transformation from an original document snapshot to one generated Markdown file at the same relative path:
-
-1. Replace the authored frontmatter with a generated `qmd.metadata` block.
-2. Include valid supported metadata and derived values needed for lookup, display, and filtering.
-3. Preserve the body and footnotes without Markdown reserialization.
-4. Write only changed generated content and remove confirmed deleted files.
-
-This materialized mirror adds a small amount of disk usage but lets QMD own its ordinary update, deletion, metadata extraction, and embedding lifecycle. An on-the-fly transformation can replace it later if a suitable public ingestion API exists; that is not a prerequisite.
+QMD reads each matched source and decides whether it needs processing. For a
+new or changed source the adapter parses the bytes and returns a virtual
+Markdown document with a stable key. QMD stores the result in the database.
+The processor preserves the Markdown body and footnotes and replaces the
+frontmatter with a generated `qmd.metadata` block. It writes no files.
 
 | Metadata                  | Projection                                                                                                               |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
@@ -226,7 +228,7 @@ This materialized mirror adds a small amount of disk usage but lets QMD own its 
 | `source_path`, `title`    | Record the original root-relative identity and wiki display title.                                                       |
 | `source_body_line`        | Record the original body's starting line for mapping indexed body excerpts to source locations.                          |
 
-For example, a generated file might begin:
+Example processor output
 
 ```yaml
 ---
@@ -278,7 +280,7 @@ QMD's native hybrid-search defaults, ranking, chunk selection, and exported
 inputs. Return the original indexed path, indexed title and metadata, QMD score,
 native snippet, and review status derived from the indexed deadline.
 
-The first release does not reconstruct heading breadcrumbs, append citation
+Search does not reconstruct heading breadcrumbs, append citation
 definitions, or promise exact original-source line numbers. Headings or citation
 text naturally present in a native snippet remain visible. If native positions
 are exposed, label them as indexed-content positions; generated metadata is part
@@ -293,61 +295,36 @@ Search displays an indexed snapshot. `show` reads the current file. Avoid mainta
 
 ### `index`
 
-Library callers may select root-relative files, directories, or globs for indexing
-without narrowing the root used by parsing and reference resolution. Persist the
-normalized requested selection separately from the last successful text baseline's
-selection. Omitted selections reuse that saved request; an explicit empty set
-restores whole-root indexing. Empty matches support deleting the final selected
-document. Scope changes require complete selected-source coverage before mirror
-reconciliation, and incomplete changes cannot establish current currency. Currency
-inspection reads only selected sources. Existing version-one state means the whole
-root; missing or invalid scoped state requires explicit selection for recovery.
+1. Acquire the workspace writer lock. Resolve the saved or requested pattern
+   and record an incomplete run.
+2. Update the full configured QMD collection with the Agent Wiki processor.
+   QMD fingerprints input bytes, checks processor identity, reuses unchanged
+   output and reconciles removals. Passing only changed files would change
+   the scope and retire previously indexed documents.[^qmd-indexing]
+3. Ask QMD to embed missing content. Report skipped inputs, incomplete work
+   and failures. Keep useful text accessible after an embedding failure.
+4. Save the update result and release the lock. The [state contract](library-api.md#explicit-indexing-and-status)
+   describes the pattern, update time, QMD counts, digest and completion flag.
 
-1. Resolve the root and acquire a simple workspace write lock.
-2. Mark the index operation in progress, then refresh source snapshots and parses.
-3. Generate changed mirror files and remove only confirmed deletions. Preserve the last indexed copy for temporarily unreadable sources and report the gap.
-4. Call QMD `update()` for the complete collection. Do not pass only changed files as the collection glob: QMD uses the scanned file set to identify deletions.
-5. Record a successful content-update baseline only when the scan and QMD update establish complete coverage. Record partial results and problems otherwise.
-6. Call QMD `embed()` to generate missing embeddings. Preserve the searchable content update if embeddings fail, and record remaining embedding work.
-7. Record completion state and release the lock.
-
-An interrupted run is safe to repeat after its abandoned writer lock is explicitly cleared. The lock records PID, host, and an ownership token; acquisition never steals an existing lock. Verify that the owner stopped before removing it. QMD already handles unchanged content, updated content, removed documents, and missing embeddings. Its update still scans and reads the collection even when content is unchanged, which is another reason to keep it out of ordinary searches.[^qmd-indexing]
-
-Use available SDK counts and progress callbacks. Some SDK versions expose aggregate skipped-file information rather than every underlying reason; combine that with our own source/projection diagnostics without claiming detail the API did not return.
-
-Store source fingerprints, discovery/parser/projection versions, the QMD build identity, last successful content-update time, last fully completed run, pending embedding information, and known failures in index state. This state is operational bookkeeping, not a second graph database.
-
-Record a completed QMD text reconciliation independently from the last complete source fingerprint baseline. A partial source refresh can update useful text while retaining an older baseline for conservative currency checks. Status reports dated counts from the last indexing observation, checks SQLite's file header, and hashes current sources; it does not initialize QMD merely to inspect status.
-
-`index --rebuild` recreates derived search documents and the QMD index, regenerating embeddings as needed. It does not rewrite source files or remove future external observations. It need not discard a compatible parse cache.
-
-Require complete readable source and projection coverage before removing the existing search state for a rebuild. Ordinary partial refreshes retain prior mirror copies; when those copies cannot be established, refuse the QMD update rather than letting its collection reconciliation infer deletions.
+A rebuild replaces the database. Close existing stores first. If the database
+has missing, incompatible or corrupt state, require an explicit pattern and
+rebuild. This also applies to the 0.2 upgrade.
 
 ### `search` and `status`
 
-Search queries the existing index without running update or generating document
-embeddings first. QMD's native query embedding and reranking remain part of
-hybrid search. A lightweight inventory/hash comparison against the last
-successful source baseline can detect edits, additions, and deletions without
-Markdown parsing. A missing or incompatible baseline means currency is unknown,
-not proven current.
+Search uses the indexed snapshot. It does not update documents or generate
+document embeddings. Hybrid queries can still load models for expansion,
+query embedding and reranking.
 
-Emit at most one index-level notice for stale/incomplete state, with the recovery action, for example:
+Status uses a digest of matched file statistics for an inexpensive indication
+of changes. An unchanged digest cannot guarantee identical contents. Only
+explicit indexing lets QMD fingerprint source bytes. Status reports pending
+embeddings separately and does not create a missing database or run inference.
 
-> Search index is stale. Run `wiki index` to update it.
-
-Represent the same condition once in JSON. Do not add per-result stale-index or offset warnings. A missing index produces an actionable `wiki index` instruction rather than silently building one or returning an empty successful search.
-
-`status` reports the resolved root, whether the index exists, coverage, last successful updates, source changes or unknown currency, pending embeddings, and known problems. It must not initialize a missing index or load inference models merely to report status.
-
-Source-content currency and embedding coverage can differ: a successful text update with failed embeddings is partially useful and needs a later retry. Preserve that distinction in status and failures; do not mark the whole indexing operation successful while requested embedding work remains.
-
-High-level search can borrow a caller-owned `SearchStore` opened from the public
-`indexPaths(root)` helper. It preserves native hybrid defaults and the lexical
-callback seam, and never closes a borrowed store. This lets long-running services
-reuse QMD's own model context without adding a pool or exposing QMD itself. Ordinary
-index updates are visible through the open SQLite connection; replacing the index
-with a rebuild requires the service to close and reopen its store.
+Search emits at most one index notice. A missing index requires an explicit
+`wiki index`. Long-running services can supply a store to `searchWiki` to reuse
+QMD's model context. The service owns shutdown. Ordinary updates are visible
+through the open database connection. Rebuilds require closing and reopening it.
 
 ### Content review deadlines
 
@@ -357,7 +334,7 @@ Evaluate `stale_after` separately using one invocation-wide local calendar date.
 
 ### Concurrency and automation
 
-Serialize `index` and `move` with one workspace write lock. Read commands may proceed, subject to QMD's normal database behavior. Other editors do not honor this lock, so compare source hashes before applying planned edits; the next freshness check detects source changes made during indexing.
+Serialize `index` and `move` with one workspace write lock. Read commands may proceed, subject to QMD's normal database behavior. Other editors do not honor this lock, so compare source hashes before applying planned edits; run indexing again if files changed during an update.
 
 Start with manual `wiki index`. Optional wiki-indexing Git hooks are a convenience and should invoke the same operation without replacing existing hooks. A later debounced watcher/background process should also call that coordinator, coalesce events, and periodically rescan. File events are hints; discovery and hashes remain the correctness mechanism. A daemon, indexing-hook installer, and automatic index-before-search are not prerequisites for the first release. Development quality hooks are part of the initial repository setup.
 
@@ -369,7 +346,7 @@ Start with manual `wiki index`. Optional wiki-indexing Git hooks are a convenien
 | `list`     | Refresh document metadata, apply exact filters before limiting, and sort deterministically. No graph or QMD dependency.                                                  |
 | `related`  | Build the reference indexes and return immediate incoming/outgoing relationships with origins and source locations. Accept local targets and external URLs.              |
 | `validate` | Refresh the whole lookup context, then report local and cross-document diagnostics for the selected files. No QMD dependency.                                            |
-| `index`    | Refresh, project, update QMD, generate missing embeddings, and record coverage/problems.                                                                                 |
+| `index`    | Update the QMD collection with the processor, embed missing content and record the outcome.                                                                              |
 | `status`   | Inspect source/index state and QMD status without triggering indexing or inference.                                                                                      |
 | `search`   | Translate supported filters, query QMD, map paths and excerpts, and attach one index-level state notice when needed.                                                     |
 | `move`     | Resolve the old/new path, construct and validate an edit plan, optionally display it, then apply precise source edits.                                                   |
@@ -416,7 +393,7 @@ Store observations under `.agent-wiki/external/` or an equivalent separate locat
 
 ## 10. Performance evidence and constraints
 
-The exploratory benchmark used synthetic documents averaging about 1.9 KB, roughly four references per document, the Markdown parser, and the examined QMD SDK. Representative timings from a warm local filesystem under Bun 1.4.2 were:
+Before 0.3, the exploratory benchmark used synthetic documents averaging about 1.9 KB, roughly four references per document, the Markdown parser, and the examined QMD SDK. Representative timings from a warm local filesystem under Bun 1.4.2 were:
 
 | Work                             | 1,000 documents | 10,000 documents |
 | -------------------------------- | --------------- | ---------------- |
@@ -434,7 +411,7 @@ The [verification guide](../contributing/verification.md#representative-benchmar
 records measurements of the implemented library, including complete validation,
 status inspection, and separate real-model costs.
 
-The resulting priorities are straightforward: cache parsing, reconstruct the graph when needed, write only changed projections, keep QMD update off the search path, and load dependencies on demand. Use modest bounded file concurrency and measure again on a representative corpus before adding stat shortcuts, workers, persistent graph storage, or more indexing machinery.
+The resulting priorities are straightforward: cache parsing, reconstruct the graph when needed, let QMD reuse unchanged projections, keep QMD update off the search path, and load dependencies on demand. Use modest bounded file concurrency and measure again on a representative corpus before adding stat shortcuts, workers, persistent graph storage, or more indexing machinery.
 
 ## 11. Implementation and verification
 
@@ -442,12 +419,12 @@ See the [implementation plan](implementation-plan.md) for the technical sequence
 
 ## Sources
 
-The source references below pin the revisions examined during design. Recheck the adapter contract against the exact QMD build selected for implementation.
+These links refer to the supported QMD release. Recheck them on upgrades.
 
-[^qmd-sdk]: [QMD programmatic interface](https://github.com/tobi/qmd/blob/04e4dbd8245c527a88f1a8f0bda547aef9ca81fb/src/index.ts), including store creation, collection update, embedding, search, metadata filters, and status.
+[^qmd-sdk]: [QMD programmatic interface](https://github.com/tobi/qmd/blob/v2.9.0/src/index.ts), including store creation, collection update, embedding, search, metadata filters, and status.
 
-[^qmd-metadata]: [QMD metadata extraction and value contract](https://github.com/tobi/qmd/blob/04e4dbd8245c527a88f1a8f0bda547aef9ca81fb/src/metadata.ts), including `qmd.metadata`, scalar/array formats, limits, and indexed frontmatter.
+[^qmd-metadata]: [QMD metadata extraction and value contract](https://github.com/tobi/qmd/blob/v2.9.0/src/metadata.ts), including `qmd.metadata`, scalar/array formats, limits, and indexed frontmatter.
 
-[^qmd-filters]: [QMD metadata filter contract](https://github.com/tobi/qmd/blob/04e4dbd8245c527a88f1a8f0bda547aef9ca81fb/src/metadata-filter.ts), including equality, ordering, membership, existence, and boolean composition.
+[^qmd-filters]: [QMD metadata filter contract](https://github.com/tobi/qmd/blob/v2.9.0/src/metadata-filter.ts), including equality, ordering, membership, existence, and boolean composition.
 
-[^qmd-indexing]: [QMD store implementation](https://github.com/tobi/qmd/blob/04e4dbd8245c527a88f1a8f0bda547aef9ca81fb/src/store.ts), including collection discovery, literal paths, hashing, removals, embedding selection, and bounded search candidates.
+[^qmd-indexing]: [QMD store implementation](https://github.com/tobi/qmd/blob/v2.9.0/src/store.ts), including collection discovery, literal paths, hashing, removals, embedding selection, and bounded search candidates.
