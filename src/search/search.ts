@@ -1,16 +1,14 @@
 import { invocationDate, reviewStatus } from '../documents/dates.ts';
 import { OperationError } from '../operations/errors.ts';
-import { indexPaths } from './index-paths.ts';
-import { openSearchStore } from './qmd.ts';
 import { nativeOptions } from './query-options.ts';
 import type {
   SearchDocument,
   WikiSearchOptions,
   WikiSearchResult,
 } from './query-types.ts';
+import { joinSearch, withSearchStore } from './read-session.ts';
 import { indexNotice, requireIndex } from './recovery.ts';
-import { indexStatus } from './status.ts';
-import type { SearchHit, SearchOptions } from './types.ts';
+import type { SearchHit, SearchStore } from './types.ts';
 
 function searchDocument(hit: SearchHit, today: string): SearchDocument {
   const deadline = hit.metadata['stale_after'];
@@ -27,23 +25,7 @@ function searchDocument(hit: SearchHit, today: string): SearchDocument {
   };
 }
 
-async function queryIndex(
-  root: string,
-  query: string,
-  native: SearchOptions,
-  options: WikiSearchOptions
-): Promise<readonly SearchHit[]> {
-  const store = options.store ?? (await openSearchStore(indexPaths(root)));
-  try {
-    return options.search === undefined
-      ? await store.search(query, native)
-      : await options.search(store, query, native);
-  } finally {
-    if (options.store === undefined) await store.close();
-  }
-}
-
-/** Search only the indexed snapshot, preserving native ranking and bounded retrieval. */
+/** Refresh on demand before native retrieval unless the caller requests a snapshot. */
 export async function searchWiki(
   root: string,
   query: string,
@@ -56,15 +38,21 @@ export async function searchWiki(
       'Search query must not be empty'
     );
   const native = nativeOptions(options, today);
-  const status = await indexStatus(root);
+  const { store: borrowed, search } = options;
+  const session = joinSearch(root, borrowed, options.refresh, native.mode);
+  const status = await session.status;
   requireIndex(status);
   try {
-    const hits = await queryIndex(root, query, native, options);
+    const read = (store: SearchStore) =>
+      search === undefined
+        ? store.search(query, native)
+        : search(store, query, native);
+    const hits = await withSearchStore(session, borrowed, read);
     return {
       documents: hits.map((hit) => searchDocument(hit, today)),
       total: null,
       truncated: null,
-      indexNotice: indexNotice(status),
+      indexNotice: indexNotice(status, options.refresh !== 'manual'),
       complete: status.complete,
     };
   } catch (error) {

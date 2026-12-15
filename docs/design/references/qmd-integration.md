@@ -11,9 +11,15 @@ checks](../../contributing/releases.md#verification).
 ## Native collection processor
 
 `openSearchStore({ root, dbPath }, pattern?)` loads QMD lazily. Each wiki uses
-absolute paths, one inline `wiki` collection rooted at the authored files, and
+absolute paths, one persistent `wiki` collection rooted at the authored files, and
 one [Markdown pattern](../cli-spec.md#root-discovery). Leave global QMD
 configuration untouched. The library uses local model defaults.
+
+Open the SDK in database-only mode. On update, use `listCollections` to read
+the stored root and pattern. Use `addCollection` only to create the collection
+or change its pattern. A custom database keeps its own scope across reopens.
+The managed index also records its pattern for offline status and rebuilds.
+Opening a reader never replaces the collection settings.
 
 Every update explicitly registers a [document processor](https://github.com/tobi/qmd/blob/v2.9.0/docs/PROCESSORS.md).
 QMD scans the collection, hashes source bytes and compares its saved processor
@@ -68,9 +74,45 @@ records the pattern, a digest of file statistics, the outcome and QMD counts.
 The digest combines each matched
 path, size, mtime and ctime with the pattern and processor fingerprint. A
 change during the text update invalidates the run. The digest provides only
-a staleness hint. Actual update decisions use QMD's
-content hashes. See the [library contract](../library-api.md#explicit-indexing-and-status)
+a staleness hint.
+
+During explicit indexing, read the matched files with bounded concurrency. Combine
+their ordered SHA-256 hashes with the statistics digest and the identities,
+sizes and timestamps of SQLite and its write-ahead log. Persist one verification
+hash after a successful text update. Matching hashes allow the next explicit run to
+skip the whole collection update and retry missing embeddings.
+Missing verification, unreadable files, pending metadata, changes and rebuilds
+take the normal QMD path. A checkpoint or cache write can cause an extra update.
+See the [library contract](../library-api.md#explicit-indexing-and-status)
 for rebuild and upgrade behavior.
+
+## Search-triggered updates
+
+`searchWiki` and `wiki search` check the saved pattern and estimated currency
+before opening a query. A missing or stale index triggers a refresh in the
+same request. Keyword search needs only current text. Semantic and hybrid
+modes also need a complete index, including document embeddings.
+When only embeddings remain, reuse current text and call QMD to embed it.
+Search-triggered updates skip the separate byte verification pass. The next
+explicit index checks all bytes and records a new verification hash.
+`refresh: 'manual'` and `--no-refresh` skip the update step. The low-level
+store's query methods always use the existing database.
+
+Use the workspace lock for updates and recheck readiness after acquiring it.
+If the refresh fails, reject the automatic search. Preserve the
+[explicit rebuild requirement](../library-api.md#explicit-indexing-and-status)
+for invalid or lost state beside a database. Never change scope from search.
+
+## Query reuse
+
+Calls for one root and refresh requirement (manual, text or full) before the
+next microtask share an inspection. A temporary
+store closes after its last reader finishes. Caller-owned stores remain separate.
+An open store retains at most one semantic or hybrid result of up to ten hits.
+Compare query, mode, filter, limit and SQLite and WAL file statistics. Cache
+only successful responses when those statistics match before and after retrieval.
+Return independent copies, and release retained hits on close. Keyword searches
+always call QMD. Review dates and currency notices stay outside the cached hits.
 
 ## Search results
 

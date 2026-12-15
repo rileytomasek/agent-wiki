@@ -54,7 +54,7 @@ assert.equal(
   (await moveDocument(wikiRoot, 'moved/notes.md', 'notes.md')).complete,
   true
 );
-await assert.rejects(searchWiki(wikiRoot, 'orchid'), {
+await assert.rejects(searchWiki(wikiRoot, 'orchid', { refresh: 'manual' }), {
   code: 'search.index-missing',
 });
 const root = resolve('store');

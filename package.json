@@ -1,6 +1,6 @@
 {
   "name": "@rileytomasek/agent-wiki",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "A local Markdown wiki library and CLI",
   "homepage": "https://github.com/rileytomasek/agent-wiki#readme",
   "bugs": {
@@ -50,6 +50,7 @@
     "test:qmd:models": "node scripts/qmd-model-smoke.ts && node scripts/package-smoke.ts --models && node scripts/package-smoke.ts --bun --models",
     "precommit": "lint-staged --concurrent false && bun run knip",
     "prepare": "node scripts/install-hooks.ts",
+    "benchmark:search": "node scripts/benchmark-search.ts",
     "benchmark": "node scripts/benchmark.ts",
     "test:package:bun": "node scripts/package-smoke.ts --bun",
     "pack:release": "bun run build && node scripts/pack-release.ts",

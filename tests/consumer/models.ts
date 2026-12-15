@@ -12,6 +12,8 @@ import {
 
 const root = resolve('model-wiki');
 await mkdir(resolve(root, 'records'), { recursive: true });
+const pattern = 'records/**/*.md';
+assert.equal((await indexWiki(root, { pattern })).complete, true);
 const gardenPath = 'garden %20#café.md';
 const documents = {
   [gardenPath]:
@@ -33,12 +35,10 @@ await writeFile(
   resolve(root, 'excluded.md'),
   '# Excluded\n\nFlowering plants and winter gardening.\n'
 );
-const indexed = await indexWiki(root, { pattern: 'records/**/*.md' });
-assert.equal(indexed.complete, true, JSON.stringify(indexed.diagnostics));
-assert.equal(indexed.embedding?.errors, 0);
-assert.equal(indexed.embedding.docsProcessed, 3);
-assert.equal((await indexWiki(root)).embedding?.docsProcessed, 0);
-assert.equal((await indexStatus(root)).pendingEmbeddings, 0);
+const text = await searchWiki(root, 'orchid', { mode: 'keyword' });
+assert.equal(text.documents[0]?.path, `records/${gardenPath}`);
+assert.equal(text.indexNotice?.status, 'incomplete');
+assert.equal((await indexStatus(root)).pendingEmbeddings, 3);
 const store = await openSearchStore(indexPaths(root));
 try {
   const result = await searchWiki(
@@ -54,6 +54,8 @@ try {
   assert.equal(result.documents[0]?.path, `records/${gardenPath}`);
   assert.equal(result.documents[0].snippet.source, 'index');
   assert.equal(result.indexNotice, null);
+  assert.equal((await indexStatus(root)).pendingEmbeddings, 0);
+  assert.equal((await indexWiki(root)).embedding?.docsProcessed, 0);
   assert.ok(result.documents.length <= 2);
   assert.ok(
     result.documents.every(
@@ -71,7 +73,17 @@ try {
   );
   assert.equal(repeated.documents[0]?.path, `records/${gardenPath}`);
   assert.equal(repeated.indexNotice, null);
-  await (['keyword', 'semantic', 'hybrid'] as const).reduce(
+  await writeFile(
+    resolve(root, 'records', 'music.md'),
+    '# Music\n\nNew metronome training exercises.\n'
+  );
+  const edited = await searchWiki(root, 'metronome', {
+    store,
+    mode: 'keyword',
+  });
+  assert.equal(edited.indexNotice?.status, 'incomplete');
+  assert.equal((await indexStatus(root)).pendingEmbeddings, 1);
+  await (['semantic', 'keyword', 'hybrid'] as const).reduce(
     async (previous, mode) => {
       await previous;
       const explicit = await searchWiki(root, 'Orchid winter care', {
@@ -87,6 +99,7 @@ try {
     },
     Promise.resolve()
   );
+  assert.equal((await indexStatus(root)).pendingEmbeddings, 0);
 } finally {
   await store.close();
 }

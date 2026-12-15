@@ -7,7 +7,6 @@ import { expect, test } from 'vitest';
 import { indexPaths, indexWiki, searchWiki } from '../src/index.ts';
 import { deferEmbeddings } from './fixtures/index.ts';
 import { readCommand, readJson } from './fixtures/read-cli.ts';
-import { lexicalSearch } from './fixtures/search.ts';
 import { inWorkspace } from './fixtures/workspace.ts';
 
 function indexCommand(root: string, operands: readonly string[]) {
@@ -29,7 +28,7 @@ test('CLI recovery supplies an explicit scope without indexing unrelated reposit
     await rm(join(fixture.root, 'records/one.md'));
     await writeFile(indexPaths(fixture.root).statePath, '{broken');
     await expect(
-      searchWiki(fixture.root, 'orchid', { search: lexicalSearch })
+      searchWiki(fixture.root, 'orchid', { mode: 'keyword' })
     ).rejects.toMatchObject({ code: 'search.index-unavailable' });
     expect(readCommand(fixture.root, ['status']).stdout).toContain(
       'wiki index --rebuild <pattern>'

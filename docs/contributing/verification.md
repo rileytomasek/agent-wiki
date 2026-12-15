@@ -18,7 +18,7 @@ does need access to dependency sources.
 | W01–W11   | `workspace-*`, `index-*`                                                                                               |
 | R01–R14   | `graph-*`, `external-identities`, `show*`, `list-*`, `related`, `validate`                                             |
 | T01–T05   | `list-review`, `show`, `search-filters`, `conformance-reading`                                                         |
-| Q01–Q19   | `projection-*`, `qmd-*`, `index-*`, `search-*`, `conformance-indexing`                                                 |
+| Q01–Q23   | `projection-*`, `qmd-*`, `index-*`, `search-*`, `conformance-indexing`                                                 |
 | M01–M10   | `move-*` and the packaged move/index/search workflow                                                                   |
 | C01–C08   | `cli*`, `read-cli-*`, `graph-cli-*`, `index-cli`, `search-cli`, `move-cli`, tarball consumers, enforcement scripts, CI |
 
@@ -31,6 +31,11 @@ Use regular Markdown files to exercise QMD's processor, including path mapping,
 native metadata predicates, scoped updates, deletion, repeated runs and failure
 handling. Confirm that changing search scope leaves the full reference root
 intact. Check both explicit recovery and reuse of a valid saved pattern.
+
+Cover initial creation, edits, renames, deletions, partial failures and concurrent
+searches. Check that a current keyword query leaves pending vectors alone and
+a semantic or hybrid query finishes them. Repeat with manual refresh to verify
+snapshot behavior. The model checks run against both packaged consumers.
 
 A borrowed search store stays open across ordinary updates. Test shutdown
 and reopening after rebuilding the database separately. Move failure tests
@@ -87,6 +92,57 @@ creation is excluded. Warm reads still hash current source bytes. These results
 describe the previous indexing implementation. Measure the native processor
 with the current benchmark before comparing update costs.
 
+### Search and refresh comparison
+
+Run `mise exec -- bun run benchmark:search` for JSON samples on the same
+1,000-document corpus. Use `mise exec -- bun run benchmark:search --models`
+separately for a three-document local-model probe. Use the same script on
+both revisions. Compare medians, the complete keyword result hash and the
+ordered model result paths. Each model repeat must equal its initial result.
+
+Observed on Apple M4, macOS arm64, Node 24.21.0 and QMD 2.9.0.
+The baseline is `546a46c`. The first six rows defer embedding. The last two
+time five repeats after the first model query on an open store.
+
+| Operation                              | Samples |  Baseline | With reuse |
+| -------------------------------------- | ------: | --------: | ---------: |
+| Rebuild text                           |       3 |  2,504 ms |   2,601 ms |
+| Refresh unchanged text                 |      11 | 262.32 ms |   22.98 ms |
+| Edit one document and refresh          |       5 | 268.09 ms |  283.09 ms |
+| Single keyword query                   |      11 |   2.64 ms |    2.69 ms |
+| 32 distinct concurrent keyword queries |      11 |  87.96 ms |    8.37 ms |
+| Same batch with a borrowed store       |      11 |  73.95 ms |    7.42 ms |
+| Repeated semantic query                |       5 |   8.72 ms |    0.63 ms |
+| Repeated hybrid query                  |       5 |  29.03 ms |    0.56 ms |
+
+Rebuilds and edits pay for verification reads as well as QMD processing.
+The batch uses selective queries matching numbered notes. Less selective
+searches can spend more time in QMD itself. A model query that changes the
+database can require another native retrieval before its result is reusable.
+These timings exclude CLI startup and model downloads.
+
+## On-demand search benchmark
+
+Run `mise exec -- bun run benchmark:search --on-demand` for JSON timings
+including individual samples. The 1,000-document corpus contains 4,025,800
+source bytes. The first search includes the QMD import. Later queries share
+an open store. Each edit appends a unique term and checks that the next query
+finds it. All queries use keyword mode and leave embeddings pending.
+
+| Operation                      | Samples | Median on Apple M4, Node 24.21.0 |
+| ------------------------------ | ------: | -------------------------------: |
+| First search in a new wiki     |       1 |                         2,764 ms |
+| Manual snapshot search         |      31 |                          2.27 ms |
+| Automatic search without edits |      31 |                          2.13 ms |
+| Append, refresh and search     |       7 |                        276.56 ms |
+
+Both read paths already inspect file statistics for index notices. The small
+difference on unchanged inputs is within normal run-to-run variation. An
+earlier version also read and hashed every file during automatic updates.
+Removing that extra pass reduced the median edit case from 303.55 ms to
+276.56 ms on this machine. Explicit indexing still checks source bytes.
+These figures exclude CLI startup and model work.
+
 ## Material implementation decisions
 
 1. Search follows the approved QMD-native contract. Snippets refer to indexed
@@ -120,7 +176,8 @@ with the current benchmark before comparing update costs.
 ## Operational limits
 
 Package publication and service deployment have separate read-back checks;
-local checks do not establish either outcome. Indexing remains explicit.
+local checks do not establish either outcome. Search refreshes by default.
+Use manual refresh for workflows with a separate publication step.
 The first model-dependent operation can require substantial downloads. Interrupted
 writers require the documented lock check; incomplete rollback can require manual
 recovery using reported backups.

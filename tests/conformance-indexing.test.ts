@@ -14,7 +14,7 @@ import { deferEmbeddings } from './fixtures/index.ts';
 import { readCommand, readJson } from './fixtures/read-cli.ts';
 import { lexicalSearch } from './fixtures/search.ts';
 
-test('example source edits appear in reads immediately and enter the index only after explicit refresh', async () => {
+test('manual search preserves the indexed snapshot across edits until explicit refresh', async () => {
   await inExampleWiki(async (fixture) => {
     const before = await exampleSources(fixture.root);
     expect((await indexStatus(fixture.root)).availability).toBe('absent');
@@ -39,6 +39,7 @@ test('example source edits appear in reads immediately and enter the index only 
     );
     const stale = await searchWiki(fixture.root, 'violetdeployment', {
       search: lexicalSearch,
+      refresh: 'manual',
     });
     expect(stale.documents).toEqual([]);
     expect(stale.indexNotice?.message).toContain('source currency is stale');
@@ -49,6 +50,7 @@ test('example source edits appear in reads immediately and enter the index only 
     expect(repeated.update).toMatchObject({ updated: 1, unchanged: 6 });
     const current = await searchWiki(fixture.root, 'violetdeployment', {
       search: lexicalSearch,
+      refresh: 'manual',
     });
     expect(current.documents.map((document) => document.path)).toEqual([path]);
     expect((await indexStatus(fixture.root)).currency).toBe('current');

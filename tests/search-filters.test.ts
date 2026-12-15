@@ -18,6 +18,7 @@ test('native exact equality, array membership and review deadline conditions com
     await prepareSearch(fixture);
     const search = vi.fn<typeof lexicalSearch>(lexicalSearch);
     const result = await searchWiki(fixture.root, 'orchid', {
+      refresh: 'manual',
       search,
       clock: searchClock,
       filters: {
@@ -61,6 +62,7 @@ test('limits preserve native ranking and scores without another retrieval or pos
     const native = await nativeSearch(fixture.root, { limit: 2 });
     const search = vi.fn<typeof lexicalSearch>(lexicalSearch);
     const result = await searchWiki(fixture.root, 'orchid', {
+      refresh: 'manual',
       search,
       limit: 2,
       clock: searchClock,
@@ -81,6 +83,7 @@ test('an underfilled or empty native result never claims an exhaustive total', a
     await prepareSearch(fixture);
     const search = vi.fn<typeof lexicalSearch>(lexicalSearch);
     const result = await searchWiki(fixture.root, 'orchid', {
+      refresh: 'manual',
       search,
       limit: 100,
       filters: { type: 'doc/note' },
@@ -92,6 +95,7 @@ test('an underfilled or empty native result never claims an exhaustive total', a
       complete: true,
     });
     const empty = await searchWiki(fixture.root, 'orchid', {
+      refresh: 'manual',
       search,
       filters: { type: 'absent' },
     });
@@ -106,6 +110,7 @@ test('ordinary search keeps undated and future documents and captures the review
     await prepareSearch(fixture);
     const clock = vi.fn<typeof searchClock>(searchClock);
     const result = await searchWiki(fixture.root, 'orchid', {
+      refresh: 'manual',
       search: lexicalSearch,
       clock,
     });

@@ -13,6 +13,7 @@ test.each(['keyword', 'semantic'] as const)(
       const closed = vi.spyOn(store, 'close');
       try {
         const options = {
+          refresh: 'manual' as const,
           store,
           mode,
           clock: searchClock,
@@ -47,12 +48,17 @@ test('semantic retains native query validation and leaves the store usable after
       await Promise.all(
         ['orchid "care', 'orchid -cold'].map(async (query) => {
           await expect(
-            searchWiki(fixture.root, query, { store, mode: 'semantic' })
+            searchWiki(fixture.root, query, {
+              refresh: 'manual',
+              store,
+              mode: 'semantic',
+            })
           ).rejects.toMatchObject({ code: 'search.failed' });
         })
       );
       const result = await searchWiki(fixture.root, '"orchid"\ncare?', {
         store,
+        refresh: 'manual',
         mode: 'semantic',
       });
       expect(result.complete).toBe(true);

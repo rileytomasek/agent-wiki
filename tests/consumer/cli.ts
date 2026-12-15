@@ -29,9 +29,17 @@ assert.equal(validation.valid, true);
 const status = command(root, ['status']);
 assert.ok('availability' in status);
 assert.equal(status.availability, 'absent');
-const missing = command(root, ['search', 'orchid'], 1);
+const missing = command(root, ['search', 'orchid', '--no-refresh'], 1);
 assert.ok('diagnostics' in missing);
 assert.match(JSON.stringify(missing.diagnostics), /search.index-missing/u);
+const auto = command(root, ['search', 'readable', '--mode', 'keyword']);
+assert.ok('documents' in auto);
+assert.ok(Array.isArray(auto.documents));
+assert.equal(auto.documents.length, 1);
+assert.ok('indexNotice' in auto);
+assert.ok(typeof auto.indexNotice === 'object' && auto.indexNotice !== null);
+assert.ok('status' in auto.indexNotice);
+assert.equal(auto.indexNotice.status, 'incomplete');
 const preview = command(root, [
   'move',
   'notes.md',

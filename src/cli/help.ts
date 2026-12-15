@@ -12,14 +12,16 @@ const commands = new Set([
 const descriptions: Readonly<Record<string, readonly string[]>> = {
   search: [
     'search <query> [filters] [--limit <number>]',
-    'Search the existing indexed snapshot with QMD ranking and native snippets.',
+    'Create or refresh the index on demand, then search with QMD.',
+    '  --mode <mode>       keyword, semantic or hybrid (default: hybrid)',
+    '  --no-refresh        Search only the existing indexed snapshot.',
     '  --type <value>      Exact complete type',
     '  --category <value>  Exact first type segment',
     '  --name <value>      Exact second type segment',
     '  --about <path>      Exact root-relative subject path',
     '  --stale             Review due today or earlier',
     '  --limit <number>    Positive document limit (default: QMD native)',
-    'Snippet positions refer to indexed content. Run wiki index to refresh.',
+    'Keyword needs no models. Snippet positions refer to indexed content.',
   ],
   show: [
     'show <path[#heading] | alias>',

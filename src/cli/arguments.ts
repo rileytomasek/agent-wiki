@@ -13,6 +13,8 @@ const options = {
   path: { type: 'string' },
   stale: { type: 'boolean', default: false },
   limit: { type: 'string' },
+  mode: { type: 'string' },
+  'no-refresh': { type: 'boolean', default: false },
   rebuild: { type: 'boolean', default: false },
   'dry-run': { type: 'boolean', default: false },
 } satisfies ParseArgsOptionsConfig;
@@ -39,6 +41,8 @@ export interface Arguments {
   readonly path: string | undefined;
   readonly stale: boolean;
   readonly limit: string | undefined;
+  readonly noRefresh: boolean;
+  readonly mode: string | undefined;
   readonly rebuild: boolean;
   readonly dryRun: boolean;
 }
@@ -52,10 +56,17 @@ export function parseArguments(args: readonly string[]): Arguments {
     options,
   });
   const [command, ...operands] = positionals;
+  if (
+    command !== 'search' &&
+    (values.mode !== undefined || values['no-refresh'])
+  )
+    throw new Error('--mode and --no-refresh are supported only by search');
   return {
     command,
     operands,
     ...values,
+    noRefresh: values['no-refresh'],
+    mode: values.mode,
     dryRun: values['dry-run'],
     root: values.root,
     type: values.type,

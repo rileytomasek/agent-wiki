@@ -1,27 +1,22 @@
 import { isAbsolute } from 'node:path';
 
-import type { extractSnippet } from '@tobilu/qmd';
+import type {
+  extractSnippet,
+  SearchResult,
+  HybridQueryResult,
+  QMDStore,
+} from '@tobilu/qmd';
 
-import { inspectPath } from '../workspace/io.ts';
 import { allMarkdown, checkBase, indexPattern } from './currency.ts';
 import { indexPaths } from './index-paths.ts';
-import { readIndexState } from './index-state.ts';
-import type { Metadata } from './metadata.ts';
+import { savedIndex } from './index-state.ts';
+import { modelSearch } from './model-search.ts';
 import { wikiProcessor } from './processor.ts';
 import { qmdSearch } from './qmd-search.ts';
 import type { SearchHit, SearchStore, StorePaths } from './types.ts';
 
-interface NativeHit {
-  readonly title: string;
-  readonly score: number;
-  readonly metadata: Metadata;
-  readonly body?: string;
-  readonly bestChunk?: string;
-  readonly bestChunkPos?: number;
-}
-
 function mapHit(
-  hit: NativeHit,
+  hit: SearchResult | HybridQueryResult,
   query: string,
   snippet: typeof extractSnippet
 ): SearchHit {
@@ -31,6 +26,10 @@ function mapHit(
   }
   if (hit.body === undefined)
     throw new Error('QMD search result is missing indexed content');
+  const chunk =
+    'bestChunk' in hit
+      ? { bestChunk: hit.bestChunk, bestChunkPos: hit.bestChunkPos }
+      : undefined;
   const title = hit.metadata['title'];
   return {
     path,
@@ -38,16 +37,13 @@ function mapHit(
     score: hit.score,
     metadata: hit.metadata,
     body: hit.body,
-    ...(hit.bestChunk === undefined ? {} : { bestChunk: hit.bestChunk }),
-    ...(hit.bestChunkPos === undefined
-      ? {}
-      : { bestChunkPos: hit.bestChunkPos }),
+    ...chunk,
     snippet: snippet(
       hit.body,
       query,
       undefined,
-      hit.bestChunkPos,
-      hit.bestChunk?.length
+      chunk?.bestChunkPos,
+      chunk?.bestChunk.length
     ).snippet,
   };
 }
@@ -60,45 +56,54 @@ export async function openSearchStore(
   if (!isAbsolute(paths.dbPath) || !isAbsolute(paths.root)) {
     throw new Error('Search database and wiki root paths must be absolute');
   }
-  const pattern =
-    scope === undefined ? await savedPattern(paths) : indexPattern(scope);
+  if (scope !== undefined) return openIndexedStore(paths, indexPattern(scope));
+  const fallback =
+    paths.dbPath === indexPaths(paths.root).dbPath
+      ? (await savedIndex(paths.root))?.pattern
+      : undefined;
+  return openIndexedStore(paths, undefined, fallback);
+}
+
+/** Open a checked index in QMD database-only mode. Readers never write configuration. */
+export async function openIndexedStore(
+  paths: StorePaths,
+  pattern?: string,
+  fallback = allMarkdown
+): Promise<SearchStore> {
   const { createStore, extractSnippet: snippet } = await import('@tobilu/qmd');
-  const store = await createStore({
-    dbPath: paths.dbPath,
-    config: {
-      collections: { wiki: { path: paths.root, pattern } },
-    },
-  });
+  const store = await createStore({ dbPath: paths.dbPath });
+  const search: SearchStore['search'] = async (query, options) => {
+    const hits = await qmdSearch(store, query, options);
+    return hits.map((hit) => mapHit(hit, query, snippet));
+  };
   return {
-    // Always scan the whole collection: QMD infers deletions from missing paths.
     update: async (diagnostics = []) => {
-      await checkBase(paths.root, pattern);
-      return store.update({ processors: { wiki: wikiProcessor(diagnostics) } });
+      await prepareCollection(store, paths.root, pattern, fallback);
+      return store.update({
+        collections: ['wiki'],
+        processors: { wiki: wikiProcessor(diagnostics) },
+      });
     },
     embed: () => store.embed(),
-    searchLex: async (query, options) => {
-      const hits = await store.searchLex(query, options);
-      return hits.map((hit) => mapHit(hit, query, snippet));
-    },
-    search: async (query, options) => {
-      const hits = await qmdSearch(store, query, options);
-      return hits.map((hit) => mapHit(hit, query, snippet));
-    },
+    searchLex: (query, options) =>
+      search(query, { ...options, mode: 'keyword' }),
+    ...modelSearch(paths.dbPath, search, () => store.close()),
     status: () => store.getStatus(),
-    close: () => store.close(),
   };
 }
 
-async function savedPattern(paths: StorePaths): Promise<string> {
-  if (paths.dbPath !== indexPaths(paths.root).dbPath) return allMarkdown;
-  const saved = await readIndexState(paths.root);
-  if (saved.state !== null) return saved.state.pattern;
-  if (
-    saved.diagnostics.length > 0 ||
-    (await inspectPath(paths.dbPath)) !== null
-  )
-    throw new Error(
-      'Missing or invalid saved index. Run wiki index --rebuild <pattern>.'
-    );
-  return allMarkdown;
+// QMD owns the collection. Opening a reader must never rewrite its scope.
+async function prepareCollection(
+  store: QMDStore,
+  root: string,
+  scope: string | undefined,
+  fallback: string
+) {
+  const [wiki, extra] = await store.listCollections();
+  if (extra || (wiki && (wiki.name !== 'wiki' || wiki.pwd !== root)))
+    throw new Error('Expected a dedicated wiki database for this root');
+  const pattern = scope ?? indexPattern(wiki?.glob_pattern ?? fallback);
+  await checkBase(root, pattern);
+  if (pattern !== wiki?.glob_pattern)
+    await store.addCollection('wiki', { path: root, pattern });
 }

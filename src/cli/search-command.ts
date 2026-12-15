@@ -1,3 +1,4 @@
+import { searchMode } from '../search/qmd-search.ts';
 import { searchWiki } from '../search/search.ts';
 import { resolveRoot } from '../workspace/root.ts';
 import type { Arguments } from './arguments.ts';
@@ -22,6 +23,8 @@ export async function executeSearchCommand(
   });
   const result = await searchWiki(root, query, {
     ...options,
+    ...(args.mode === undefined ? {} : { mode: searchMode(args.mode) }),
+    refresh: args.noRefresh ? 'manual' : 'auto',
     ...(context.clock === undefined ? {} : { clock: context.clock }),
     ...(context.search === undefined ? {} : { search: context.search }),
   });

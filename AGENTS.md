@@ -35,7 +35,10 @@ Use the official QMD package and keep its processor fingerprint aligned with the
   prerequisite for reading or indexing a document.
 - Cache source-local parses; reconstruct the reference graph when needed. Keep
   source files authoritative and derived state replaceable.
-- Keep search indexing explicit and emit at most one index-state notice. Treat
+- Refresh search on demand within the saved scope. Keep keyword refresh
+  model-free, wait for embeddings in semantic and hybrid modes, and preserve
+  manual snapshot reads. Report refresh failures. Never guess a lost pattern.
+- Keep status observational. Emit at most one index notice per query and treat
   document review deadlines separately.
 - Plan and verify exact-span move edits; preserve unrelated source bytes. Test
   failure paths and report incomplete operations honestly.
