@@ -89,8 +89,8 @@ readable and searchable, and its deadline does not imply its content is wrong.
 
 The `wiki list --stale` command lists overdue documents. Editing or
 reindexing will not reset the deadline; update or remove it after an actual review.
-Search-index currency is separate: the `wiki index` command refreshes
-search after content changes.
+Search checks for file changes on demand. A review deadline by itself never
+triggers reindexing. See [search modes](commands.md#search-on-demand).
 
 For a connected example, read the [example wiki](../../examples/wiki/README.md).
 The CLI behavior is specified in the [functional spec](../design/cli-spec.md);

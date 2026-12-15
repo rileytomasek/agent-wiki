@@ -11,7 +11,9 @@ During development, build with `mise exec -- bun run build` and run
 Use `--root <directory>` to choose the content root. Otherwise, `wiki` uses the
 nearest `.agent-wiki` marker within the current Git working tree, or the current
 directory when there is no marker. Outside Git, only the current directory is
-considered. Reading does not create a marker.
+considered. Current-file inspection leaves a missing marker alone. Indexing,
+including the first automatic search refresh, can create `.agent-wiki/` at
+the resolved root. Use `--root` if you want to search a different directory.
 
 Global `--root`, `--json`, `--help`, and `--version` flags work before or after
 the command. Use `--` before a target beginning with `-`.
@@ -56,6 +58,50 @@ documents. `--stale` selects deadlines today or earlier, orders oldest first,
 and reports overdue days. Undated documents stay out of the review queue.
 Editing a file does not reset its deadline.
 
+## Search on demand
+
+Run a search directly. The first search uses all visible Markdown under the
+root unless a pattern has already been saved. For a narrower collection,
+[choose what to index](#choose-what-to-index) **before** your first query.
+
+```sh
+wiki search 'deployment' --root examples/wiki --mode keyword
+wiki search 'deployment rollback' --root examples/wiki --mode semantic
+wiki search 'website' --root examples/wiki --type doc/guide --limit 5 --json
+wiki search 'website' --root examples/wiki --about projects/website.md --stale
+```
+
+Search refreshes a missing or stale index before retrieval. If the refresh
+fails, the command reports the error and exits nonzero. It never silently
+falls back to old results. No daemon, watcher or Git hook runs between queries.
+
+- `--mode keyword` finds matching terms without loading models. It refreshes
+  text only. An incomplete-index notice can mean embeddings are still pending,
+  even when the keyword results are current.
+- `--mode semantic` combines keyword and vector matches for the original query.
+  It waits for pending document embeddings and skips expansion and reranking.
+- `--mode hybrid` is the default. It also waits for embeddings and uses QMD's
+  full query expansion and reranking pipeline.
+
+To look at the last indexed snapshot even after edits, add `--no-refresh`.
+This requires an existing index. It skips text updates and document
+embeddings. Semantic and hybrid retrieval can still load query models.
+Combine both flags to avoid indexing and model inference.
+
+```sh
+wiki search 'deployment' --root examples/wiki --mode keyword --no-refresh
+```
+
+Exact `--type`, `--category`, `--name`, `--about`, and `--stale` filters combine
+with AND. `--stale` selects documents due for review. It does not change the
+refresh policy. `--limit` counts documents and defaults to QMD's native limit.
+Selective filters may return fewer hits than requested. Search has no path-glob
+filter. JSON reports unknown totals as `null` and at most one index notice.
+
+Results retain indexed paths, titles, metadata and review dates. Snippets can
+include generated metadata. Their header positions refer to indexed content.
+Use `show` for current text, section context and referenced footnotes.
+
 ## Build and inspect the search index
 
 ```sh
@@ -65,8 +111,9 @@ wiki index --root examples/wiki --rebuild
 wiki index 'records/**/*.md' --root /path/to/repository
 ```
 
-`index` creates a dedicated database and generates missing embeddings using
-QMD's local models. The first run may download models. A processor converts
+Run `wiki index` to prepare the index ahead of time or to check source bytes
+explicitly. It generates missing embeddings using QMD's local models. The first
+run may download models. A processor converts
 changed files in memory. Indexing checks source bytes and reuses verified
 text. QMD handles edits, removals and pending embeddings. Indexing leaves
 authored files alone.
@@ -79,8 +126,9 @@ simple wildcards (`*`, `**`, `?`) and a `.md` ending. See the
 [pattern rules](../design/cli-spec.md#root-discovery) for unsupported characters.
 Replace a directory argument such as `records` with `'records/**/*.md'`. If nothing matches, the updated index will be empty.
 
-The default for a new index is `'**/*.md'`. Further `wiki index` calls reuse the
-saved pattern. To return to all visible Markdown, run `wiki index .`.
+The default for a new index is `'**/*.md'`. To search only records, first run
+`wiki index 'records/**/*.md'`. Subsequent searches and `wiki index` calls
+reuse the saved pattern. To return to all visible Markdown, run `wiki index .`.
 Reads, reference checks and validation still use the full wiki root.
 
 Search indexes regular files only. QMD skips symlinks, hidden paths,
@@ -94,15 +142,13 @@ exceeds the processor input limit.
 
 `wiki status` shows the saved pattern, index availability, estimated currency,
 update time and pending embeddings. Currency uses paths, sizes, modification
-times and change times. An edit
-that preserves the checked statistics can escape detection. Run `wiki index`
-after editing even if status still says current. An index with current text
-may have pending embeddings. A document's review deadline is independent
-of both.
+times and change times. If an edit preserves these statistics, both status
+and automatic refresh can miss it. Run `wiki index` to check the actual bytes.
+Status alone never updates the index or loads models.
 
 A processor failure or failed embedding leaves indexing incomplete. Fix the
-problem and repeat `wiki index`. A failed processor can leave the previous
-version of that document searchable. Removing a file or replacing it with
+problem and retry the search or run `wiki index`. A failed processor can leave
+the previous version of that document in the stored snapshot. Removing a file or replacing it with
 a symlink can remove its search result on the next refresh.
 
 Stop any process holding the database open before `--rebuild`. A rebuild
@@ -123,27 +169,6 @@ and host in `.agent-wiki/cache/write.lock`. Confirm that the owner has stopped
 before removing that abandoned lock. For an interrupted move, first inspect and
 restore any retained originals described below. Existing locks are never stolen
 by a timer or another process.
-
-## Search the indexed snapshot
-
-```sh
-wiki search 'deployment rollback' --root examples/wiki
-wiki search 'website' --root examples/wiki --type doc/guide --limit 5 --json
-wiki search 'website' --root examples/wiki --about projects/website.md --stale
-```
-
-Search uses QMD's native hybrid ranking, scores, and snippets. Exact `--type`,
-`--category`, `--name`, `--about`, and `--stale` filters combine with AND. A limit
-counts documents; without one, QMD's default applies. Selective filters can return
-fewer documents than the limit because retrieval uses a bounded candidate window.
-Search has no path-glob filter, and JSON reports unknown totals as `null`.
-
-Results retain the original indexed paths, titles, metadata, and review dates.
-Native snippets may include generated metadata; their header positions refer to
-indexed content. Use `show` for current text, section context, and referenced
-footnotes. When status detects a stale or incomplete index, search displays one
-notice directing you to `wiki index`. Search never refreshes documents
-or the index implicitly. Query embedding and reranking can load QMD's local models.
 
 ## Inspect references
 
@@ -198,7 +223,8 @@ Moves update incoming links and named frontmatter fields, then rebase outgoing
 relative links from the document's new location. Attachments, sections,
 self-links, shared definitions, and citations keep their targets. Labels,
 fragment spelling, comments, scalar styles, and unrelated source stay intact.
-Search remains on its indexed snapshot until `wiki index` runs again.
+The next default search refreshes the index after a move. Use `--no-refresh`
+to inspect the previous snapshot before that refresh.
 
 Collisions, root escapes, ambiguous sources, incomplete reads, and reference
 syntax that cannot be rewritten exactly are refused. Unrelated title and value

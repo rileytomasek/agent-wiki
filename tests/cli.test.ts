@@ -75,7 +75,7 @@ test('invalid and unknown commands fail honestly with separated output', async (
   });
 });
 
-test.each(['--root', '--limit', '--type'])(
+test.each(['--root', '--limit', '--type', '--mode'])(
   'JSON error mode survives a missing %s value before --json',
   async (option) => {
     const result = await runCli(['list', option, '--json']);
@@ -84,3 +84,10 @@ test.each(['--root', '--limit', '--type'])(
     expect(JSON.parse(result.stdout)).toHaveProperty('diagnostics');
   }
 );
+
+test('refresh and retrieval options are search-only', () => {
+  expect(() => parseArguments(['list', '--no-refresh'])).toThrow('search');
+  expect(() => parseArguments(['status', '--mode', 'keyword'])).toThrow(
+    'search'
+  );
+});

@@ -20,6 +20,7 @@ test('the example wiki stays connected across preview, CLI move, stale search, r
     const original = await showDocument(fixture.root, from);
     const options = {
       search: lexicalSearch,
+      refresh: 'manual' as const,
       filters: { type: 'entity/project' },
     };
     await indexWiki(fixture.root, { embed: deferEmbeddings });

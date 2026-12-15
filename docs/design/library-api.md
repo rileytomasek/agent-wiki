@@ -24,7 +24,7 @@ confirmed cache removals, and a `complete` flag. Unreadable files are absent fro
 current snapshots and leave operational diagnostics; older cache records are
 retained only for recovery. Discovery does not follow directory symlinks or read
 outside the root. Missing, corrupt, or incompatible caches are reconstructed.
-Read operations create no marker. Optional cache persistence is nonfatal.
+Neither operation creates a marker. Optional cache persistence is nonfatal.
 
 `unavailable` contains unvisited directory prefixes. Coordinators reconciling
 their own prior inventories must preserve entries beneath those prefixes; the
@@ -122,7 +122,7 @@ fingerprinting, partial failures, deletion and embedding reuse to QMD.
 
 Version 3 state records `pattern`, `complete`, `updatedAt`, `qmd` and `digest`.
 An optional verification hash on disk lets `indexWiki` reuse verified text.
-The first refresh of an older version 3 index populates this hash automatically.
+Explicit indexing populates this hash. Search-triggered updates omit it.
 On reuse, `update` reports all documents unchanged with zero additions, edits,
 skips and removals. Embedding and final status still run through QMD.
 `indexStatus(root)` returns `root`, `status`, `availability`, `currency`, `complete`,
@@ -131,20 +131,46 @@ skips and removals. Embedding and final status still run through QMD.
 indexing run. An embedding failure can leave text current and indexing
 incomplete. The status digest covers matched paths, sizes, modification
 and change times, the processor fingerprint and the pattern. A change that
-preserves these inputs can escape detection. Always run `indexWiki` after an edit
-to check the actual bytes.
+preserves these inputs can escape detection. Run `indexWiki` when you need
+to check the actual bytes. `indexStatus` never starts a refresh.
 
 Index and move share a workspace writer lock. Verify a prior writer has stopped
 before clearing an abandoned lock. See [recovery](../user/commands.md#check-progress-and-recover).
 
-## Snapshot search
+## Search on demand
 
-`searchWiki(root, query, { mode?, filters?, limit?, clock?, store?, search? })` uses QMD's
-native hybrid search by default. Exact type/category/name/about and review
-deadline filters combine with AND. QMD owns candidate selection, ranking,
-chunking, and the default result limit. The optional `search` callback is an
-integration seam for deterministic offline tests using the same store's lexical
-search; it is not a second retrieval engine.
+```ts
+import { searchWiki } from '@rileytomasek/agent-wiki';
+
+const current = await searchWiki(root, 'orchid', { mode: 'keyword' });
+const snapshot = await searchWiki(root, 'orchid', {
+  mode: 'keyword',
+  refresh: 'manual',
+});
+```
+
+`searchWiki(root, query, { mode?, refresh?, filters?, limit?, clock?, store?, search? })`
+checks index status before retrieval. In 0.4 the default is `refresh: 'auto'`.
+This creates a missing index or refreshes stale text before the query. A new
+index defaults to `'**/*.md'`. To use a narrower scope, call `indexWiki(root, { pattern: 'records/**/*.md' })`
+**before the first search**. Later searches reuse that pattern. If an existing
+database lacks valid state, supply the pattern and rebuild explicitly.
+
+Keyword search never initiates document embedding. A keyword query can
+succeed with current text and an incomplete-index notice for pending vectors.
+The next semantic or hybrid search waits for the necessary embeddings before
+querying. Use `indexWiki` to prepare them in advance. Required refresh failures
+reject the search instead of returning stale hits.
+
+To retain 0.3's snapshot-only behavior, pass `refresh: 'manual'`. A stale
+snapshot remains searchable in this mode. A missing index causes an error.
+This option controls document indexing only. Semantic and hybrid queries may
+still load models. Use keyword mode with manual refresh to avoid both indexing
+and model inference.
+
+Exact type/category/name/about and review deadline filters combine with AND.
+QMD owns candidate selection, ranking, chunking and the default result limit.
+The optional `search` callback controls retrieval after index preparation.
 
 The public `SearchMode` is `keyword | semantic | hybrid`. Omission preserves
 `hybrid`, including the unchanged CLI default. `keyword` uses native lexical
@@ -158,11 +184,16 @@ Semantic queries fold line breaks to spaces for QMD's single-line API; other
 text is preserved. QMD requires balanced double quotes and rejects `-term`
 exclusions in vector queries. Use keyword mode for exclusions. Native errors
 remain explicit; no query rewriting, fallback, or automatic escalation occurs.
-The optional `search` callback overrides normal mode routing for integrations.
-`SearchStore.search(query, { mode? })` supports the same modes; `searchLex` always
-performs lexical search.
+The low-level `SearchStore.search(query, { mode? })` supports the same modes.
+`searchLex` always performs lexical search. Neither method starts a refresh.
 
-Long-running callers can reuse an open store. `indexPaths(root)` returns the
+### Reusing a store
+
+First call `searchWiki` without a store or prepare the index with `indexWiki`.
+Opening an empty database first can leave an existing database without a
+saved pattern, which requires an explicit scoped rebuild.
+
+`indexPaths(root)` returns the
 absolute `root`, `dbPath`, `cachePath` and `statePath`. In 0.3, the low-level
 `openSearchStore({ root, dbPath }, pattern?)` accepts the authored root in
 place of `mirrorPath`. Use a dedicated database per wiki root. With a custom
@@ -175,10 +206,10 @@ embeddings and status. Low-level
 `MetadataFilter` predicates use `field` in place of `key`, for example
 `{ field: 'type', operator: 'eq', value: 'doc/guide' }`. Pass a store
 opened with those paths to `searchWiki` for the same root; the caller closes it
-at shutdown. Search never closes a supplied store, including on failure, and
-never calls its update or document-embedding methods. Calls started together
-for the same root share a freshness inspection and, when no store is supplied,
-one temporary store until the last query settles. Use this pattern for independent queries.
+at shutdown. Search never closes a supplied store, including on failure.
+Concurrent calls for the same root with the same refresh requirements can
+share a freshness inspection. Calls without a supplied store can share one
+temporary store until the last query settles. For example, run independent keyword queries together.
 
 ```ts
 const results = await Promise.all(
@@ -198,6 +229,7 @@ import {
   searchWiki,
 } from '@rileytomasek/agent-wiki';
 
+await searchWiki(root, 'orchid', { mode: 'keyword' });
 const store = await openSearchStore(indexPaths(root));
 try {
   const semantic = await searchWiki(root, 'winter plant care', {
@@ -213,10 +245,12 @@ try {
 }
 ```
 
-Open stores see ordinary explicit index updates. Stop and reopen long-running
+Open stores see ordinary refreshes. Stop and reopen long-running
 search stores around `indexWiki(root, { rebuild: true })` or `wiki index --rebuild`,
 which replace the SQLite file. Stores are caller-owned resources, not an automatic
 pool; use the matching root and coordinate shutdown/rebuild in the embedding app.
+
+### Search results
 
 Results contain `documents` with original indexed path, title, score, metadata,
 review status, and `{ text, source: 'index' }` snippets. The adapter calls QMD's
@@ -231,9 +265,8 @@ render those structured fields with their own recovery instructions instead of
 parsing the display message. If the saved pattern is unavailable,
 rebuild with an explicit pattern. `complete` describes the status inspection.
 It makes no claim about the currency of the snapshot or exhaustiveness of results.
-A stale snapshot remains searchable. A missing index throws an actionable
-`OperationError`; search never starts document indexing or embedding work.
-Normal query embeddings and reranking remain part of native hybrid search.
+Use `indexStatus(root)` for pending embedding counts. Call `readDocument` for
+the current source, including edits made since the last refresh.
 
 ## Relationships and validation
 
@@ -303,7 +336,8 @@ catch changed sources and newly occupied destinations; external editors do not
 honor the cooperative writer lock. Rollback never overwrites a concurrent writer.
 Partial rollback retains originals and staging files for explicit recovery, with
 original filenames embedded in backup names. No multi-file atomicity is claimed.
-Affected parses are invalidated after success; search state is left stale.
+A successful move invalidates affected parses. The next default search checks
+the new paths and refreshes the affected index.
 
 Reads may follow supported in-root file symlinks. Moves refuse authored symlink
 entries, symlinked parents, and any discovered file symlink pointing at a moved

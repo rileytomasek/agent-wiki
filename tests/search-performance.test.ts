@@ -24,12 +24,13 @@ test('same-turn searches share inspection and owned store only until the last re
     const inspection = vi.spyOn(status, 'indexStatus');
     try {
       const search = (query: string) =>
-        searchWiki(fixture.root, query, { mode: 'keyword' });
+        searchWiki(fixture.root, query, { mode: 'keyword', refresh: 'manual' });
       const [one, two, other] = await Promise.all([
         search('orchid'),
         search('missingword'),
         searchWiki(fixture.root, 'orchid', {
           store: borrowed,
+          refresh: 'manual',
           mode: 'keyword',
         }),
       ]);
@@ -60,11 +61,15 @@ test('one failing query leaves its sibling and other roots independent', async (
     await fixture.write('other/single.md', '# Orchid\n');
     await indexWiki(other, { embed: deferEmbeddings });
     const [bad, good, isolated] = await Promise.all([
-      searchWiki(fixture.root, 'orchid -cold', { mode: 'semantic' }).catch(
-        () => null
-      ),
-      searchWiki(fixture.root, 'orchid', { mode: 'keyword' }),
-      searchWiki(other, 'orchid', { mode: 'keyword' }),
+      searchWiki(fixture.root, 'orchid -cold', {
+        refresh: 'manual',
+        mode: 'semantic',
+      }).catch(() => null),
+      searchWiki(fixture.root, 'orchid', {
+        mode: 'keyword',
+        refresh: 'manual',
+      }),
+      searchWiki(other, 'orchid', { mode: 'keyword', refresh: 'manual' }),
     ]);
     expect(bad).toBeNull();
     expect(good.documents.length).toBeGreaterThan(1);
@@ -78,7 +83,11 @@ test('repeated semantic hits are isolated, keep live notices and expire across a
     await indexWiki(fixture.root, { embed: deferEmbeddings });
     const store = await openSearchStore(indexPaths(fixture.root));
     const search = () =>
-      searchWiki(fixture.root, 'orchid', { mode: 'semantic', store });
+      searchWiki(fixture.root, 'orchid', {
+        refresh: 'manual',
+        mode: 'semantic',
+        store,
+      });
     try {
       const first = await search();
       const hit = firstDocument(first.documents);

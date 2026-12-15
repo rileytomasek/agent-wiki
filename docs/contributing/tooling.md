@@ -141,7 +141,7 @@ Keep package scripts as the shared interface for humans, agents, hooks, and CI. 
 | Pull requests and default-branch pushes | GitHub Actions runs the required checks using frozen dependencies.                                                                               |
 | QMD upgrades or semantic-search changes | Run the additional model-dependent verification separately from routine checks.                                                                  |
 
-Install development hooks through repository setup. They are conveniences and early feedback; required CI checks enforce the same policy when hooks are unavailable or bypassed. These hooks maintain the code repository and are separate from the optional wiki-indexing hooks discussed in the architecture plan.
+Install development hooks through repository setup. They are conveniences and early feedback; required CI checks enforce the same policy when hooks are unavailable or bypassed. Wiki indexing runs on demand without Git hooks.
 
 Use SHA-pinned Actions, read-only workflow permissions, checkout without persisted credentials, frozen installs, explicit timeouts, disabled Husky execution in CI, and cancellation of superseded runs.[^ci]
 

@@ -3,8 +3,8 @@ import { resolve } from 'node:path';
 import { indexPaths } from './index-paths.ts';
 import type { IndexStatusResult } from './index-types.ts';
 import { openIndexedStore } from './qmd.ts';
-import { indexStatus } from './status.ts';
-import type { SearchStore } from './types.ts';
+import { searchStatus, refreshTarget } from './refresh.ts';
+import type { SearchMode, SearchStore } from './types.ts';
 
 interface Session {
   readonly root: string;
@@ -18,16 +18,24 @@ const pending = new Map<string, Session>();
 /** Searches started together share one inspection. Never reuse it across an await. */
 export function joinSearch(
   root: string,
-  store: SearchStore | undefined
+  store: SearchStore | undefined,
+  refresh: 'manual' | 'auto' | undefined,
+  mode: SearchMode | undefined
 ): Session {
-  const key = resolve(root);
+  const absolute = resolve(root);
+  const target = refreshTarget(refresh, mode);
+  const key = target + ':' + absolute;
   const readers = store === undefined ? 1 : 0;
   const session = pending.get(key);
   if (session !== undefined) {
     session.readers += readers;
     return session;
   }
-  const created = { root: key, status: indexStatus(key), readers };
+  const created = {
+    root: absolute,
+    status: searchStatus(absolute, target),
+    readers,
+  };
   pending.set(key, created);
   queueMicrotask(() => {
     pending.delete(key);

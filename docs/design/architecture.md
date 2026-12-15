@@ -8,7 +8,7 @@ The [repository setup and code-quality decisions](../contributing/tooling.md) de
 
 Build one TypeScript package with a reusable library and a thin `wiki` executable. Markdown files are authoritative. The library derives a document/reference view for wiki operations; QMD derives a separate index for ranked retrieval. Both can be reconstructed from the files.
 
-The initial implementation includes discovery, tolerant parsing, a parse cache, reference resolution, validation, search projection, QMD integration, and the eight commands in the functional spec. Optional indexing automation and external enrichment come later.
+The initial implementation includes discovery, tolerant parsing, a parse cache, reference resolution, validation, search projection, QMD integration, and the eight commands in the functional spec. Search refreshes on demand. Background services and external enrichment are outside the current scope.
 
 Keep these boundaries explicit:
 
@@ -30,10 +30,15 @@ flowchart TD
     Graph --> Reads["show · list · related · validate"]
     Graph --> Move["move: plan and apply edits"]
     Files --> Scan["QMD collection scan"]
+    Query["wiki search · searchWiki"] --> Inspect["Inspect index status"]
+    Inspect -->|Refresh needed| Update["Prepare text or text and embeddings"]
+    Update --> Scan
+    Inspect -->|Ready or manual| Search
     Scan --> Processor["Agent Wiki processor: parse and project"]
     Processor --> QMD["QMD database and embeddings"]
     QMD --> Search["search"]
-    State["Last update and file statistics"] --> Status["status and search-index notice"]
+    State["Last update and file statistics"] --> Inspect
+    Inspect --> Status["status and search-index notice"]
 ```
 
 The arrows show available dependencies, not mandatory work for every command. For example, displaying a document by path does not require constructing the whole graph.
@@ -94,7 +99,7 @@ and skips all symlinks.[^qmd-indexing]
 
 The `external/` directory is not created in the initial implementation. Keep future observations separate from disposable caches so rebuilding search cannot erase them. QMD's model files may remain in its normal shared model cache; they need not be copied into every wiki.
 
-Keep generated cache contents out of Git. A wiki does not need a configuration file merely to use the marker. Without a marker, ordinary read commands operate in memory rather than creating one and changing future root discovery. `index` creates the marker and cache at the resolved root. Once present, read commands may refresh the parse cache; failure to write that optional cache should not prevent reading files.
+Keep generated cache contents out of Git. A wiki does not need a configuration file merely to use the marker. Current-file inspection and status leave an absent marker alone. `index` and on-demand search indexing create the marker and cache at the resolved root. Once present, read commands may refresh the parse cache; failure to write that optional cache should not prevent reading files.
 
 Write cache and state files through a temporary file plus rename. Missing, corrupt, or incompatible parse caches are discarded and reconstructed. Store a cache format version and parser/schema version. Do not serialize third-party AST objects or cross-document resolution state.
 
@@ -254,11 +259,11 @@ Do not add indexing timestamps or a computed `stale` boolean to generated conten
 
 ### Search and filters
 
-Library callers can select `keyword` (lexical only), `semantic` (native fusion
+CLI and library callers can select `keyword` (lexical only), `semantic` (native fusion
 of original-query lexical/vector retrieval without expansion or reranking), or
 `hybrid` (the full native pipeline). Hybrid remains the library and CLI default.
 The adapter uses QMD's structured-query API for semantic mode rather than
-implementing another ranking layer. See the [library contract](library-api.md#snapshot-search).
+implementing another ranking layer. See the [library contract](library-api.md#search-on-demand).
 
 Use QMD's search pipeline and candidate limits. The adapter maps wiki flags to native metadata filters:
 
@@ -314,19 +319,32 @@ rebuild. This also applies to the 0.2 upgrade.
 
 ### `search` and `status`
 
-Search uses the indexed snapshot. It does not update documents or generate
-document embeddings. Hybrid queries can still load models for expansion,
-query embedding and reranking.
+Search checks the managed index before retrieval. A new wiki defaults to all
+visible Markdown. Reuse the saved pattern for later updates. Reject an
+unverifiable index with recovery guidance. Never infer a wider scope to
+recover from missing or invalid state beside an existing database.
 
-Status uses a digest of matched file statistics for an inexpensive indication
-of changes. An unchanged digest cannot guarantee identical contents. Only
-explicit indexing checks the source bytes. Status reports pending
-embeddings separately and does not create a missing database or run inference.
+| Request                      | Required state before retrieval                                                                 |
+| ---------------------------- | ----------------------------------------------------------------------------------------------- |
+| Automatic keyword            | Current text. Refresh text only when needed. Pending vectors yield one incomplete-index notice. |
+| Automatic semantic or hybrid | Current text and complete embeddings. Wait for the refresh before running inference.            |
+| Manual in any mode           | Existing readable snapshot. Inspect status and report a stale or incomplete index once.         |
 
-Search emits at most one index notice. A missing index requires an explicit
-`wiki index`. Long-running services can supply a store to `searchWiki` to reuse
-QMD's model context. The service owns shutdown. Ordinary updates are visible
-through the open database connection. Rebuilds require closing and reopening it.
+A failed automatic refresh fails the search. To query an older snapshot
+deliberately, use
+`refresh: 'manual'` or `--no-refresh`. These options skip document updates.
+They leave model use for query processing up to the selected search mode.
+
+Status uses a digest of matched file statistics to estimate currency. The
+automatic refresh decision shares this estimate. An unchanged digest cannot
+guarantee identical bytes. Run `wiki index` for a full source check even when
+status says current. Status reports pending embeddings separately and never
+runs inference or initializes a missing database.
+
+Long-running services can [supply a store](library-api.md#reusing-a-store)
+after preparing the managed index. The service owns shutdown. Ordinary
+refreshes are visible through the open database connection. Rebuilds require
+closing and reopening it.
 
 ### Content review deadlines
 
@@ -336,9 +354,15 @@ Evaluate `stale_after` separately using one invocation-wide local calendar date.
 
 ### Concurrency and automation
 
-Serialize `index` and `move` with one workspace write lock. Read commands may proceed, subject to QMD's normal database behavior. Other editors do not honor this lock, so compare source hashes before applying planned edits; run indexing again if files changed during an update.
+Share one workspace writer lock across on-demand refreshes, explicit indexing
+and moves. Searches in one process can wait on the same refresh for a root.
+After acquiring the lock, check the current pattern and status again. A
+concurrent writer may already have completed the requested work or changed
+the scope. A query requiring embeddings must still finish pending work after
+a text-only update. Never take over another writer's lock.
 
-Start with manual `wiki index`. Optional wiki-indexing Git hooks are a convenience and should invoke the same operation without replacing existing hooks. A later debounced watcher/background process should also call that coordinator, coalesce events, and periodically rescan. File events are hints; discovery and hashes remain the correctness mechanism. A daemon, indexing-hook installer, and automatic index-before-search are not prerequisites for the first release. Development quality hooks are part of the initial repository setup.
+All indexing runs during a command or library call. There is no watcher,
+indexing Git hook or background process. Development checks remain separate.
 
 ## 8. Command implementation
 
@@ -350,7 +374,7 @@ Start with manual `wiki index`. Optional wiki-indexing Git hooks are a convenien
 | `validate` | Refresh the whole lookup context, then report local and cross-document diagnostics for the selected files. No QMD dependency.                                            |
 | `index`    | Update the QMD collection with the processor, embed missing content and record the outcome.                                                                              |
 | `status`   | Inspect source/index state and QMD status without triggering indexing or inference.                                                                                      |
-| `search`   | Translate supported filters, query QMD, map paths and excerpts, and attach one index-level state notice when needed.                                                     |
+| `search`   | Prepare the index for the mode and refresh policy, query QMD and return hits with at most one index notice.                                                              |
 | `move`     | Resolve the old/new path, construct and validate an edit plan, optionally display it, then apply precise source edits.                                                   |
 
 Global flags work before or after the command. Share filter parsing and normalized metadata comparisons between commands; only expose filters each operation supports. `--limit` counts documents for search/list and relationships for related. Report known truncation without pretending QMD exposes an exhaustive result count.
@@ -370,7 +394,7 @@ Moving a document is the only initial source-writing operation and needs a separ
 7. Before writing, verify all affected sources still match the plan's hashes, ensure patches do not overlap, and validate affected reference outcomes.
 8. Stage replacements, apply the rename and patches, and report the files changed. Use temporary originals for best-effort rollback and clearly report any partial failure; a multi-file filesystem operation is not inherently atomic.
 
-Do not reserialize whole Markdown or YAML documents. Explicitly test case-only renames on case-insensitive filesystems. After a successful move, invalidate affected cached parses and leave the search index stale for the next `index` operation.
+Do not reserialize whole Markdown or YAML documents. Explicitly test case-only renames on case-insensitive filesystems. After a successful move, invalidate affected cached parses and leave search updates to the next automatic search or explicit index operation.
 
 ## 9. Optional external enrichment
 
@@ -413,7 +437,7 @@ The [verification guide](../contributing/verification.md#representative-benchmar
 records measurements of the implemented library, including complete validation,
 status inspection, and separate real-model costs.
 
-The resulting priorities are straightforward: cache parsing, reconstruct the graph when needed, let QMD reuse unchanged projections, keep QMD update off the search path, and load dependencies on demand. Use modest bounded file concurrency and measure again on a representative corpus before adding stat shortcuts, workers, persistent graph storage, or more indexing machinery.
+The resulting priorities are straightforward: cache parsing, reconstruct the graph when needed, let QMD reuse unchanged projections, skip updates when the index already meets the query requirements, and load dependencies on demand. Use modest bounded file concurrency and measure again on a representative corpus before adding stat shortcuts, workers, persistent graph storage, or more indexing machinery.
 
 ## 11. Implementation and verification
 

@@ -7,7 +7,7 @@ import { runIndex } from './index-run.ts';
 import { savedIndex } from './index-state.ts';
 import type { IndexOptions, IndexResult } from './index-types.ts';
 
-/** Indexing is explicit; readers and status never call this coordinator. */
+/** Explicitly check source bytes and complete embedding work. */
 export async function indexWiki(
   root: string,
   options: IndexOptions = {}

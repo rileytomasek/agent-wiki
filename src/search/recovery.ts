@@ -19,14 +19,20 @@ export function indexRecoveryCommand(
 }
 
 export function indexNotice(
-  status: IndexStatusResult
+  status: IndexStatusResult,
+  automatic = false
 ): SearchIndexNotice | null {
   if (status.status === 'current' || status.status === 'absent') return null;
   const recoveryCommand = indexRecoveryCommand(status);
   return {
     status: status.status,
     currency: status.currency,
-    message: `Search index is ${status.status}; source currency is ${status.currency}. Run ${recoveryCommand} to update it.`,
+    message:
+      automatic &&
+      status.currency === 'current' &&
+      (status.pendingEmbeddings ?? 0) > 0
+        ? 'Search text is current. The next automatic semantic or hybrid search will generate pending embeddings.'
+        : `Search index is ${status.status}; source currency is ${status.currency}. Run ${recoveryCommand} to update it.`,
     recoveryCommand,
     diagnostics: status.diagnostics,
   };

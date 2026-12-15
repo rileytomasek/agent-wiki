@@ -16,10 +16,11 @@ import {
 } from './fixtures/search.ts';
 import { inWorkspace } from './fixtures/workspace.ts';
 
-test('edits, deletions and moves leave indexed paths, titles, snippets and review dates usable', async () => {
+test('manual searches after edits, deletions and moves keep indexed paths, titles, snippets and review dates usable', async () => {
   await inWorkspace(async (fixture) => {
     await prepareSearch(fixture);
     const before = await searchWiki(fixture.root, 'orchid', {
+      refresh: 'manual',
       search: lexicalSearch,
       clock: searchClock,
     });
@@ -34,6 +35,7 @@ test('edits, deletions and moves leave indexed paths, titles, snippets and revie
       join(fixture.root, 'guides/moved.md')
     );
     const after = await searchWiki(fixture.root, 'orchid', {
+      refresh: 'manual',
       search: lexicalSearch,
       clock: searchClock,
     });
@@ -55,22 +57,25 @@ test('edits, deletions and moves leave indexed paths, titles, snippets and revie
   });
 });
 
-test('search refuses missing or incompatible state before opening the database', async () => {
-  await inWorkspace(async (fixture) => {
-    await prepareSearch(fixture);
-    const { statePath, dbPath } = indexPaths(fixture.root);
-    const database = await readFile(dbPath);
-    await fixture.write('.agent-wiki/cache/index-state.json', '{invalid');
-    await expect(
-      searchWiki(fixture.root, 'orchid', { search: lexicalSearch })
-    ).rejects.toMatchObject({ code: 'search.index-unavailable' });
-    await rm(statePath);
-    await expect(
-      searchWiki(fixture.root, 'orchid', { search: lexicalSearch })
-    ).rejects.toMatchObject({ code: 'search.index-unavailable' });
-    expect(await readFile(dbPath)).toEqual(database);
-  });
-});
+test.each(['auto', 'manual'] as const)(
+  '%s search refuses missing or incompatible state before opening the database',
+  async (refresh) => {
+    await inWorkspace(async (fixture) => {
+      await prepareSearch(fixture);
+      const { statePath, dbPath } = indexPaths(fixture.root);
+      const database = await readFile(dbPath);
+      await fixture.write('.agent-wiki/cache/index-state.json', '{invalid');
+      await expect(
+        searchWiki(fixture.root, 'orchid', { mode: 'keyword', refresh })
+      ).rejects.toMatchObject({ code: 'search.index-unavailable' });
+      await rm(statePath);
+      await expect(
+        searchWiki(fixture.root, 'orchid', { mode: 'keyword', refresh })
+      ).rejects.toMatchObject({ code: 'search.index-unavailable' });
+      expect(await readFile(dbPath)).toEqual(database);
+    });
+  }
+);
 
 test('tolerantly indexed content uses native metadata-only snippets and omits custom enrichment', async () => {
   await inWorkspace(async (fixture) => {
@@ -80,7 +85,7 @@ test('tolerantly indexed content uses native metadata-only snippets and omits cu
     );
     await indexWiki(fixture.root, { embed: deferEmbeddings });
     const result = await searchWiki(fixture.root, 'sentinelmetadata', {
-      search: lexicalSearch,
+      mode: 'keyword',
       filters: { type: 'doc/guide' },
     });
     const document = firstDocument(result.documents);

@@ -22,7 +22,11 @@ test('repeated high-level lexical searches reuse the caller store without openin
     const adapter = await import('../src/search/qmd.ts');
     const opening = vi.spyOn(adapter, 'openIndexedStore');
     try {
-      const options = { store, search: lexicalSearch };
+      const options = {
+        store,
+        refresh: 'manual' as const,
+        search: lexicalSearch,
+      };
       const first = await searchWiki(fixture.root, 'orchid', options);
       await fixture.write('unselected.md', '# Outside\n\nOrchid outside.\n');
       const second = await searchWiki(fixture.root, 'orchid', options);
@@ -51,19 +55,21 @@ test('caller stores keep the native hybrid default and remain open after failed 
     try {
       const result = await searchWiki(fixture.root, 'orchid', {
         store,
+        refresh: 'manual',
         limit: 2,
       });
       expect(result.documents[0]?.path).toBe('one.md');
       expect(hybrid).toHaveBeenCalledWith('orchid', { limit: 2 });
       hybrid.mockRejectedValueOnce(new Error('Native search failed'));
       await expect(
-        searchWiki(fixture.root, 'orchid', { store })
+        searchWiki(fixture.root, 'orchid', { store, refresh: 'manual' })
       ).rejects.toMatchObject({ code: 'search.failed' });
       expect(closed).not.toHaveBeenCalled();
       expect(
         (
           await searchWiki(fixture.root, 'orchid', {
             store,
+            refresh: 'manual',
             search: lexicalSearch,
           })
         ).documents
@@ -82,7 +88,11 @@ test('an open store observes explicit ordinary updates and preserves stale snaps
       embed: deferEmbeddings,
     });
     const store = await openSearchStore(indexPaths(fixture.root));
-    const options = { store, search: lexicalSearch };
+    const options = {
+      store,
+      refresh: 'manual' as const,
+      search: lexicalSearch,
+    };
     try {
       await fixture.write('records/one.md', '# Record\n\nAmber replacement.\n');
       const stale = await searchWiki(fixture.root, 'orchid', options);

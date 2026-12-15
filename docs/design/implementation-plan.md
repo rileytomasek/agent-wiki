@@ -108,7 +108,7 @@ Explicit indexing checks source bytes. A rebuild replaces derived search data
 without modifying authored content. Test [upgrade and recovery](../user/commands.md#check-progress-and-recover)
 with an explicit scope.
 
-## Add snapshot search
+## Refresh search on demand
 
 Translate the agreed filters to QMD's native metadata conditions and use its
 ranking/candidate limits. Do not add exhaustive filtered retrieval, repeated
@@ -123,13 +123,14 @@ Optional positions describe indexed content. Defer custom heading breadcrumbs,
 automatic citation-definition expansion, and exact original-source locations;
 do not add Markdown parsing or graph reconstruction to search presentation.
 
-Check index currency without parsing Markdown or updating the index. Emit one
-index-level stale/incomplete notice with the recovery command, represented once
-in JSON. Search reads the indexed snapshot; `show` reads current source. Keep that
-simple distinction instead of maintaining per-result version reconciliation.
-Native query embeddings and reranking are permitted; document embedding and
-index updates remain explicit. Verify this thin integration with a separate real
-embedding/hybrid-search smoke test while keeping ordinary tests model-free.
+Inspect currency before querying. Use the same writer coordination as explicit
+indexing to create an absent index or update stale content. Preserve the saved
+pattern and fail on missing or unsafe scope state beside a database. Keyword
+queries request text only. Semantic and hybrid queries wait for missing
+embeddings. Failed refreshes must be visible to callers. Keep `--no-refresh`
+and `refresh: 'manual'` available for snapshot reads. Emit one index notice at
+most. Test the full sequence in the separate model proof while keeping
+ordinary tests model-free.
 
 ## Implement safe moves
 
@@ -146,7 +147,7 @@ footnote identifiers, and unrelated source bytes. Patch shared destinations once
 Recheck source hashes and destination conditions before writing. Stage replacement
 files and temporary originals, attempt rollback on failure, and report partial
 outcomes honestly. A multi-file move is not inherently atomic. Invalidate affected
-parses and leave search stale after success. Exercise case-only renames on macOS
+parses and check that the next default search sees the move. Exercise case-only renames on macOS
 as well as ordinary Linux filesystem behavior.
 
 ## Integrate and verify the package

@@ -27,8 +27,17 @@ test.each(
     await inWorkspace(async (fixture) => {
       await prepareSearch(fixture);
       const result = await runCli(
-        [...args, '--root', fixture.root, '--limit', '2'],
-        { cwd: fixture.root, search: lexicalSearch, clock: searchClock }
+        [
+          ...args,
+          '--mode',
+          'keyword',
+          '--no-refresh',
+          '--root',
+          fixture.root,
+          '--limit',
+          '2',
+        ],
+        { cwd: fixture.root, clock: searchClock }
       );
       expect(result.exitCode).toBe(0);
       expect(result.stderr).toBe('');
@@ -57,6 +66,7 @@ test('the CLI maps all supported search filters without adding path globs', asyn
         '.',
         'search',
         'orchid',
+        '--no-refresh',
         '--type',
         'doc/guide',
         '--category',
@@ -82,7 +92,16 @@ test('readable output labels native snippet positions as indexed and emits one s
   await inWorkspace(async (fixture) => {
     await prepareSearch(fixture);
     const result = await runCli(
-      ['search', 'orchid', '--stale', '--limit', '2', '--root', fixture.root],
+      [
+        'search',
+        'orchid',
+        '--no-refresh',
+        '--stale',
+        '--limit',
+        '2',
+        '--root',
+        fixture.root,
+      ],
       { search: lexicalSearch, clock: searchClock }
     );
     expect(result.stdout).toContain('Indexed snippet:');
@@ -98,7 +117,7 @@ test('an empty current snapshot produces successful empty JSON without an index 
   await inWorkspace(async (fixture) => {
     await indexWiki(fixture.root);
     const result = await runCli(
-      ['search', 'orchid', '--json', '--root', fixture.root],
+      ['search', 'orchid', '--no-refresh', '--json', '--root', fixture.root],
       { search: lexicalSearch }
     );
     expect(readJson(result.stdout)).toEqual({
@@ -113,11 +132,12 @@ test('an empty current snapshot produces successful empty JSON without an index 
   });
 });
 
-test('the executable rejects missing indexes without loading QMD or hiding recovery instructions', async () => {
+test('--no-refresh rejects missing indexes without loading QMD or hiding recovery instructions', async () => {
   await inWorkspace((fixture) => {
     const result = readCommand(fixture.root, [
       'search',
       'orchid',
+      '--no-refresh',
       '--json',
       '--root',
       fixture.root,
@@ -135,11 +155,49 @@ test('the executable rejects missing indexes without loading QMD or hiding recov
   });
 });
 
+test('keyword CLI refreshes edited text unless --no-refresh is supplied', async () => {
+  await inWorkspace(async (fixture) => {
+    const keyword = async (...args: string[]) => {
+      const result = await runCli([
+        'search',
+        'orchid',
+        '--mode',
+        'keyword',
+        '--root',
+        fixture.root,
+        '--json',
+        ...args,
+      ]);
+      expect(result.exitCode).toBe(0);
+      expect(result.stderr).toBe('');
+      return readJson(result.stdout);
+    };
+    await fixture.write('garden.md', '# Orchid\n');
+    const initial = await keyword();
+    expect(documentPaths(initial)).toEqual(['garden.md']);
+    expect(initial['indexNotice']).toMatchObject({
+      currency: 'current',
+      status: 'incomplete',
+    });
+    await fixture.write('garden.md', '# Greenhouse\n');
+    const saved = await keyword('--no-refresh');
+    expect(documentPaths(saved)).toEqual(['garden.md']);
+    expect(saved['indexNotice']).toMatchObject({ currency: 'stale' });
+    const updated = await keyword();
+    expect(documentPaths(updated)).toEqual([]);
+    expect(updated['indexNotice']).toMatchObject({
+      currency: 'current',
+      status: 'incomplete',
+    });
+  });
+});
+
 test.each(
   [
     ['search'],
     ['search', 'one', 'two'],
     ['search', ''],
+    ['search', 'query', '--mode', 'bogus'],
     ['search', 'query', '--path', '*.md'],
     ['search', 'query', '--limit', '0'],
     ['search', 'query', '--limit', '-1'],
@@ -174,5 +232,7 @@ test('search help explains native defaults and indexed snippets', async () => {
   expect(result.exitCode).toBe(0);
   expect(result.stdout).toContain('indexed');
   expect(result.stdout).toContain('QMD');
+  expect(result.stdout).toContain('--mode');
+  expect(result.stdout).toContain('--no-refresh');
   expect(result.stdout).not.toContain('--path');
 });

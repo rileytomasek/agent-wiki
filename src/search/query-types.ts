@@ -13,6 +13,8 @@ import type {
 export type SearchFilters = Omit<DocumentFilters, 'path'>;
 
 export interface WikiSearchOptions {
+  /** Auto refreshes before retrieval. Manual reads the last indexed snapshot. */
+  readonly refresh?: 'auto' | 'manual';
   /** Defaults to hybrid; keyword is lexical and semantic omits expansion/reranking. */
   readonly mode?: SearchMode;
   readonly filters?: SearchFilters;

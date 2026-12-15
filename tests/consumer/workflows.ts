@@ -1,5 +1,5 @@
 import { strict as assert } from 'node:assert';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
 import {
@@ -8,6 +8,7 @@ import {
   moveDocument,
   openSearchStore,
   searchWiki,
+  indexStatus,
   validate,
 } from '@rileytomasek/agent-wiki';
 import type { WikiSearchOptions } from '@rileytomasek/agent-wiki';
@@ -28,15 +29,14 @@ const indexOptions = {
     Promise.resolve({ docsProcessed: 0, chunksEmbedded: 0, errors: 0 }),
 };
 const searchOptions: WikiSearchOptions = {
-  search: (store, query, options) => store.searchLex(query, options),
+  mode: 'keyword',
 };
-const indexed = await indexWiki(root, indexOptions);
-assert.equal(indexed.update?.indexed, 2);
-assert.equal(indexed.state.qmd?.needsEmbedding, 2);
-assert.equal(
-  (await searchWiki(root, 'orchid', searchOptions)).documents[0]?.path,
-  original
-);
+assert.equal((await indexStatus(root)).availability, 'absent');
+const initial = await searchWiki(root, 'orchid', searchOptions);
+assert.equal(initial.documents[0]?.path, original);
+assert.equal(initial.indexNotice?.status, 'incomplete');
+assert.equal(initial.indexNotice.currency, 'current');
+assert.equal((await indexStatus(root)).pendingEmbeddings, 2);
 const moved = await moveDocument(root, original, 'archive/guide.md');
 assert.equal(moved.complete, true);
 assert.equal((await validate(root)).valid, true);
@@ -44,10 +44,12 @@ assert.match(
   await readFile(resolve(root, 'home.md'), 'utf8'),
   /archive\/guide\.md#care/u
 );
-const stale = await searchWiki(root, 'orchid', searchOptions);
+const stale = await searchWiki(root, 'orchid', {
+  ...searchOptions,
+  refresh: 'manual',
+});
 assert.equal(stale.documents[0]?.path, original);
-assert.notEqual(stale.indexNotice, null);
-await indexWiki(root, indexOptions);
+assert.equal(stale.indexNotice?.currency, 'stale');
 const refreshed = await searchWiki(root, 'orchid', searchOptions);
 assert.equal(refreshed.documents[0]?.path, 'archive/guide.md');
 assert.equal(refreshed.documents[0].snippet.source, 'index');
@@ -64,7 +66,22 @@ try {
   const repeated = await searchWiki(root, 'orchid', ownedOptions);
   assert.equal(first.documents[0]?.path, 'archive/guide.md');
   assert.deepEqual(repeated, first);
+  const guide = resolve(root, 'archive/guide.md');
+  await writeFile(guide, '# Updated guide\n\nCobalt greenhouse.\n');
+  await writeFile(resolve(root, 'outside.md'), '# Cobalt outside scope\n');
+  const changed = await searchWiki(root, 'cobalt', ownedOptions);
+  assert.deepEqual(
+    changed.documents.map((hit) => hit.path),
+    ['archive/guide.md']
+  );
+  assert.equal(changed.indexNotice?.currency, 'current');
+  await rm(guide);
+  assert.deepEqual(
+    (await searchWiki(root, 'cobalt', ownedOptions)).documents,
+    []
+  );
+  assert.equal((await indexStatus(root)).pattern, 'archive/**/*.md');
 } finally {
   await store.close();
 }
-console.log(`Packaged move/index/search workflow passed`);
+console.log(`Packaged on-demand search, move, scoped edit and deletion passed`);

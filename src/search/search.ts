@@ -25,7 +25,7 @@ function searchDocument(hit: SearchHit, today: string): SearchDocument {
   };
 }
 
-/** Search only the indexed snapshot, preserving native ranking and bounded retrieval. */
+/** Refresh on demand before native retrieval unless the caller requests a snapshot. */
 export async function searchWiki(
   root: string,
   query: string,
@@ -39,7 +39,7 @@ export async function searchWiki(
     );
   const native = nativeOptions(options, today);
   const { store: borrowed, search } = options;
-  const session = joinSearch(root, borrowed);
+  const session = joinSearch(root, borrowed, options.refresh, native.mode);
   const status = await session.status;
   requireIndex(status);
   try {
@@ -52,7 +52,7 @@ export async function searchWiki(
       documents: hits.map((hit) => searchDocument(hit, today)),
       total: null,
       truncated: null,
-      indexNotice: indexNotice(status),
+      indexNotice: indexNotice(status, options.refresh !== 'manual'),
       complete: status.complete,
     };
   } catch (error) {

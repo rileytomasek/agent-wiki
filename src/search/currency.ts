@@ -82,7 +82,7 @@ export async function scanSources(
   return { digest, files };
 }
 
-/** Offline currency is a hint. Index reuse additionally verifies all source bytes. */
+/** Search uses this currency hint. Explicit indexing also checks all source bytes. */
 export async function sourceDigest(
   root: string,
   pattern: string

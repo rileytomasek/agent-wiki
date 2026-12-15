@@ -8,7 +8,7 @@ See the [architecture](architecture.md) for component boundaries, data models, a
 
 | Command                  | Behavior                                                                                                                                                                                                          |
 | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `search <query>`         | Search the existing QMD snapshot with native ranking, filters, scores, and snippets. Return original indexed paths, titles, metadata, and review status, with at most one index-state notice.                     |
+| `search <query>`         | Refresh the index as needed, then search with native QMD ranking and filters. Return indexed paths, titles, metadata, scores, snippets and review status.                                                         |
 | `show <target>`          | Display a document or section by path, heading anchor, or unambiguous alias. Include footnote definitions referenced by displayed content.                                                                        |
 | `list`                   | List documents and metadata using exact filters, ordered by path unless `--stale` is supplied.                                                                                                                    |
 | `related <target>`       | Show immediate incoming and outgoing references for a local target or external URL, distinguishing body links, citations, and named frontmatter references, with originating fields or source locations.          |
@@ -20,6 +20,7 @@ See the [architecture](architecture.md) for component boundaries, data models, a
 ## Flags
 
 - Global flags work before or after the command: `--root <directory>` overrides root discovery; `--json` returns structured results and diagnostics; `--help` shows general or command help; `--version` prints the CLI version and exits.
+- `search` accepts `--mode keyword`, `--mode semantic` or `--mode hybrid` (default). `--no-refresh` requires an existing index and skips document updates in any mode.
 - `search` and `list` share `--type <value>` (exact type), `--category <value>` (category segment), `--name <value>` (name segment), `--about <path>` (principal subject), and `--stale`, combined with AND. `list` also supports `--path <glob>` and applies exact filters before limiting. Search uses QMD's native filters and ranking; returned results satisfy filters, but selective queries may underfill QMD's candidate window.
 - `search`, `list`, and `related` share `--limit <number>`, requiring a positive safe integer and counting documents for search/list and relationships for related. Lists and relationships are unlimited by default; search retains QMD's native default. Report known truncation; search totals may be unknown.
 
@@ -41,12 +42,32 @@ for reference resolution. Empty matches remove previously indexed documents
 outside the new set. QMD skips symlinks, hidden paths and build or dependency
 directories. Search indexing uses regular files up to 10 MiB.
 
-A new index starts with `**/*.md` by default. Subsequent indexing reuses the
-saved pattern. Use `.` to request the whole wiki explicitly. If an existing
-database has missing, damaged or pre-0.3 state, require a rebuild with an explicit
+The first automatic search or `index` creates the marker and index if needed.
+A new index defaults to `**/*.md`. To limit scope from the outset, first run
+`wiki index 'records/**/*.md'`. Search reuses the saved pattern. Use
+`wiki index .` to request the whole wiki explicitly. If an existing database
+has missing, damaged or pre-0.3 state, require a rebuild with an explicit
 pattern, for example `wiki index --rebuild 'records/**/*.md'`.
-Status compares each matched path, size, mtime and ctime with the last update. This can miss edits that
-preserve those statistics. An explicit `wiki index` checks source bytes.
+Status and automatic refresh compare each matched path, size, mtime and ctime
+with the last update. Edits preserving those statistics can escape detection.
+An explicit `wiki index` checks source bytes.
+
+## Search refresh policy
+
+Inspect the saved scope and estimated currency before retrieval. Update a
+missing or stale index in that scope. Apply the workspace writer lock to
+refreshes. Leave current text alone when the requested mode has everything
+it needs.
+
+| Mode       | On-demand indexing                                                    | Retrieval                                                  |
+| ---------- | --------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `keyword`  | Refresh text only. Pending embeddings can leave the index incomplete. | Lexical search without inference.                          |
+| `semantic` | Wait for pending document embeddings.                                 | Combine lexical and vector matches for the original query. |
+| `hybrid`   | Wait for pending document embeddings.                                 | Use QMD's default expansion, retrieval and reranking.      |
+
+`--no-refresh` searches the existing snapshot, even when stale. A missing
+index is an error in this mode. Query inference still depends on `--mode`.
+`status` never refreshes an index or loads inference models.
 
 ## Validation and freshness
 
@@ -58,7 +79,10 @@ Validation checks frontmatter, exactly one H1, internal destinations and heading
 
 Authored files remain authoritative; QMD's search index is replaceable derived data. Other read commands use current files. Provide readable output and structured JSON, identifying known indexing gaps and relevant content limitations. Document errors should not block otherwise usable read operations; `validate` returns nonzero for structural errors. Ambiguous aliases report candidates, and operational failures return nonzero. Successful empty results remain distinct from failures. Commands do not fetch external content; only `move` modifies authored files.
 
-Search uses the existing index without indexing first. If stale or incomplete, emit one index-level notice with a `wiki index` recovery instruction, not per-result warnings. A missing index requires explicit indexing. Index currency is separate from document review deadlines.
+If a required refresh fails, report the error and exit nonzero. Never silently
+substitute stale results. Emit at most one index-level notice for a stale or
+incomplete snapshot, including after a successful keyword search with pending
+vectors. Keep index currency separate from review deadlines.
 
 Search presentation uses QMD's public snippet helper and native chunk selection.
 Any snippet positions describe indexed content, not exact original-file lines.
